@@ -1,0 +1,29 @@
+# Project-local data and generated assets
+/examData/
+/PROJECT_SPEC.md
+/frontend/node_modules/
+/frontend/dist/
+
+# Environment files
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# IDE/editor files
+.idea/
+.vscode/
+
+# Go build outputs
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Temp/backup files created during local editing
+*.go.[0-9]*
+*.tmp
+*.bak

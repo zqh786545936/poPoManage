@@ -1,0 +1,53 @@
+# Exam Assistant Backend
+
+## Requirements
+
+- Go 1.25+
+- PostgreSQL 12+
+
+## Setup
+
+1. Copy `.env.example` to `.env` and fill in your credentials.
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Configure AI and OCR runtime via `.env`.
+   - `LLM_PROVIDER=glm` uses `BIGMODEL_API_KEY` / `GLM_API_KEY` with `GLM_MODEL=glm-4.7`
+   - `LLM_PROVIDER=doubao` uses `DOUBAO_API_KEY` with `DOUBAO_MODEL`
+   - `OCR_PROVIDER=bigmodel` uses the BigModel OCR endpoint for images and PDF page OCR fallback
+   - `OCR_PROVIDER=local` falls back to local `tesseract`
+
+3. Initialize the database by executing the SQL migrations.
+
+### Database Initialization
+
+To initialize the database, you need to execute the SQL script located in `migrations/001_init.sql`.
+
+#### Using `psql` command line:
+
+```bash
+# First create the database (if not exists)
+createdb -U postgres exam_assistant_dev
+
+# Run the migration script
+psql -U postgres -d exam_assistant_dev -f migrations/001_init.sql
+```
+
+#### Using a Database GUI Client (e.g. pgAdmin, DBeaver, DataGrip):
+
+1. Connect to your PostgreSQL server.
+2. Create a new database named `exam_assistant_dev` (or the one you configured in `.env`).
+3. Open `migrations/001_init.sql` and run all statements.
+
+## Running the Server
+
+```bash
+go run main.go
+```
+
+The server will start on port 8080 (or the port specified in `.env`). You can test it by visiting `http://localhost:8080/api/ping`.
+
+## Development Constraints
+
+**IMPORTANT:** All development must strictly adhere to the project specifications defined in `../docs/PROJECT_SPEC.md`. Please read the constraints before writing any code.
