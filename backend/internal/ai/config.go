@@ -3,6 +3,7 @@ package ai
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -14,8 +15,10 @@ const (
 
 	OCRProviderBigModel = "bigmodel"
 	OCRProviderLocal    = "local"
+	TTSProviderWindows  = "windows_sapi"
+	TTSProviderDisabled = "disabled"
 
-	defaultLLMProvider    = ProviderGLM
+	defaultLLMProvider    = ProviderDoubao
 	defaultDoubaoModel    = "doubao-seed-2-0-pro-260215"
 	defaultDoubaoEndpoint = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
 	defaultGLMModel       = "glm-4.7"
@@ -24,6 +27,7 @@ const (
 	defaultOCREndpoint    = "https://open.bigmodel.cn/api/paas/v4/files/ocr"
 	defaultOCRToolType    = "hand_write"
 	defaultOCRLanguage    = "CHN_ENG"
+	defaultTTSVoice       = ""
 )
 
 type RuntimeConfig struct {
@@ -45,6 +49,11 @@ type RuntimeConfig struct {
 	OCRLanguage    string
 	OCRProbability bool
 	OCRTimeout     time.Duration
+
+	TTSProvider string
+	TTSVoice    string
+	TTSRate     int
+	TTSTimeout  time.Duration
 }
 
 func LoadRuntimeConfig() RuntimeConfig {
@@ -63,6 +72,10 @@ func LoadRuntimeConfig() RuntimeConfig {
 		OCRProbability: envBool("OCR_PROBABILITY", true),
 		LLMTimeout:     envDurationSeconds("LLM_TIMEOUT_SECONDS", 180),
 		OCRTimeout:     envDurationSeconds("OCR_TIMEOUT_SECONDS", 120),
+		TTSProvider:    normalizeTTSProvider(envOrDefault("TTS_PROVIDER", defaultTTSProvider())),
+		TTSVoice:       envOrDefault("TTS_VOICE_NAME", defaultTTSVoice),
+		TTSRate:        envInt("TTS_RATE", 0),
+		TTSTimeout:     envDurationSeconds("TTS_TIMEOUT_SECONDS", 60),
 	}
 
 	switch cfg.LLMProvider {
@@ -80,10 +93,11 @@ func LoadRuntimeConfig() RuntimeConfig {
 
 func (c RuntimeConfig) Summary() string {
 	return fmt.Sprintf(
-		"llm_provider=%s llm_model=%s ocr_provider=%s",
+		"llm_provider=%s llm_model=%s ocr_provider=%s tts_provider=%s",
 		c.LLMProvider,
 		c.LLMModel,
 		c.OCRProvider,
+		c.TTSProvider,
 	)
 }
 
@@ -113,6 +127,20 @@ func (c RuntimeConfig) ValidateOCR() error {
 		return nil
 	default:
 		return fmt.Errorf("unsupported OCR_PROVIDER: %s", c.OCRProvider)
+	}
+	return nil
+}
+
+func (c RuntimeConfig) ValidateTTS() error {
+	switch c.TTSProvider {
+	case TTSProviderDisabled:
+		return fmt.Errorf("TTS provider is disabled")
+	case TTSProviderWindows:
+		if runtime.GOOS != "windows" {
+			return fmt.Errorf("TTS provider %s requires Windows", c.TTSProvider)
+		}
+	default:
+		return fmt.Errorf("unsupported TTS_PROVIDER: %s", c.TTSProvider)
 	}
 	return nil
 }
@@ -150,6 +178,18 @@ func envBool(key string, fallback bool) bool {
 	return parsed
 }
 
+func envInt(key string, fallback int) int {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return fallback
+	}
+	return parsed
+}
+
 func envDurationSeconds(key string, fallbackSeconds int) time.Duration {
 	value := strings.TrimSpace(os.Getenv(key))
 	if value == "" {
@@ -181,5 +221,23 @@ func normalizeOCRProvider(value string) string {
 		return OCRProviderLocal
 	default:
 		return defaultOCRProvider
+	}
+}
+
+func defaultTTSProvider() string {
+	if runtime.GOOS == "windows" {
+		return TTSProviderWindows
+	}
+	return TTSProviderDisabled
+}
+
+func normalizeTTSProvider(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", TTSProviderWindows:
+		return TTSProviderWindows
+	case TTSProviderDisabled:
+		return TTSProviderDisabled
+	default:
+		return defaultTTSProvider()
 	}
 }

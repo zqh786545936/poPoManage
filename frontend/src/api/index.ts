@@ -12,6 +12,9 @@ const http = {
   },
   post<T = any>(url: string, data?: any, config?: any) {
     return api.post<any, T>(url, data, config)
+  },
+  delete<T = any>(url: string, config?: any) {
+    return api.delete<any, T>(url, config)
   }
 }
 
@@ -81,7 +84,24 @@ export const importVocabulary = (payload?: {
 }
 
 export const enrichVocabulary = (limit?: number) => {
-  return http.post(`/vocabulary/enrich${typeof limit === 'number' ? `?limit=${limit}` : ''}`)
+  return http.post(`/vocabulary/enrich${typeof limit === 'number' ? `?limit=${limit}` : ''}`, undefined, {
+    timeout: 180000
+  })
+}
+
+export const enrichVocabularyEntries = (payload?: {
+  entry_ids?: number[]
+  query?: string
+  entry_type?: string
+  school_stage?: string
+  difficulty_code?: string
+  limit?: number
+  retry_failed?: boolean
+  auto_generate_audio?: boolean
+}) => {
+  return http.post('/vocabulary/enrich', payload ?? {}, {
+    timeout: 180000
+  })
 }
 
 export const getVocabularyEntries = (params: {
@@ -97,6 +117,32 @@ export const getVocabularyEntries = (params: {
 
 export const getVocabularyEntry = (id: number | string) => {
   return http.get(`/vocabulary/${id}`)
+}
+
+export const deleteVocabularyEntry = (id: number | string) => {
+  return http.delete(`/vocabulary/${id}`)
+}
+
+export const enrichVocabularyEntry = (id: number | string) => {
+  return http.post(`/vocabulary/${id}/enrich`, undefined, {
+    timeout: 180000
+  })
+}
+
+export const generateVocabularyAudio = (payload?: {
+  entry_ids?: number[]
+  query?: string
+  entry_type?: string
+  school_stage?: string
+  difficulty_code?: string
+  limit?: number
+  accent?: string
+  include_examples?: boolean
+  only_missing_audio?: boolean
+}) => {
+  return http.post('/vocabulary/audio/generate', payload ?? {}, {
+    timeout: 180000
+  })
 }
 
 export const createPracticeSession = (payload: {

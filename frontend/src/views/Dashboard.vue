@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  deleteVocabularyEntry,
   enrichVocabulary,
   getPapers,
   getQuestionDetail,
@@ -109,6 +110,7 @@ const vocabularyPage = ref(1)
 const vocabularyPageSize = ref(10)
 const isImportingVocabulary = ref(false)
 const isEnrichingVocabulary = ref(false)
+const deletingVocabularyIds = ref<number[]>([])
 const vocabularyDialogVisible = ref(false)
 const currentVocabulary = ref<VocabularyDetail | null>(null)
 const lastImportSummary = ref<Record<string, number> | null>(null)
@@ -144,6 +146,7 @@ const difficultyTagType = (value: string) => {
       return 'info'
   }
 }
+const isVocabularyDeleting = (id: number) => deletingVocabularyIds.value.includes(id)
 
 const fetchScanFolders = async () => {
   try {
@@ -320,6 +323,37 @@ const viewVocabularyDetail = async (row: VocabularyRow) => {
     vocabularyDialogVisible.value = true
   } catch (error: any) {
     ElMessage.error(error.message || '获取单词详情失败')
+  }
+}
+
+const handleDeleteVocabulary = async (row: VocabularyRow) => {
+  if (isVocabularyDeleting(row.id)) return
+  try {
+    await ElMessageBox.confirm(`确认删除词条“${row.lemma}”？删除后会从列表中隐藏。`, '删除词条', {
+      type: 'warning',
+      confirmButtonText: '确认删除',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+
+  deletingVocabularyIds.value = [...deletingVocabularyIds.value, row.id]
+  try {
+    await deleteVocabularyEntry(row.id)
+    if (currentVocabulary.value?.id === row.id) {
+      currentVocabulary.value = null
+      vocabularyDialogVisible.value = false
+    }
+    ElMessage.success('词条已删除')
+    if (vocabularyRows.value.length === 1 && vocabularyPage.value > 1) {
+      vocabularyPage.value -= 1
+    }
+    await fetchVocabulary()
+  } catch (error: any) {
+    ElMessage.error(error.message || '删除词条失败')
+  } finally {
+    deletingVocabularyIds.value = deletingVocabularyIds.value.filter((item) => item !== row.id)
   }
 }
 
@@ -600,9 +634,10 @@ onUnmounted(() => {
             </el-table-column>
             <el-table-column prop="definition_summary" label="释义摘要" min-width="300" show-overflow-tooltip />
             <el-table-column prop="source_file_name" label="来源文件" min-width="220" show-overflow-tooltip />
-            <el-table-column label="操作" width="100" fixed="right">
+            <el-table-column label="操作" width="150" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" @click="viewVocabularyDetail(row)">详情</el-button>
+                <el-button link type="danger" :loading="isVocabularyDeleting(row.id)" @click="handleDeleteVocabulary(row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>

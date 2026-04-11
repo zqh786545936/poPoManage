@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,6 +21,7 @@ import (
 
 type VocabularyImportRequest struct {
 	Dir              string `json:"dir"`
+	FilePath         string `json:"file_path"`
 	SchoolStage      string `json:"school_stage"`
 	EnableEnrichment bool   `json:"enable_enrichment"`
 }
@@ -45,38 +47,62 @@ type VocabularyListFilter struct {
 	PageSize       int
 }
 
+type VocabularyEnrichRequest struct {
+	EntryIDs          []uint `json:"entry_ids"`
+	Query             string `json:"query"`
+	EntryType         string `json:"entry_type"`
+	SchoolStage       string `json:"school_stage"`
+	DifficultyCode    string `json:"difficulty_code"`
+	Limit             int    `json:"limit"`
+	RetryFailed       bool   `json:"retry_failed"`
+	AutoGenerateAudio bool   `json:"auto_generate_audio"`
+}
+
+type VocabularyEnrichSummary struct {
+	Selected       int `json:"selected"`
+	Updated        int `json:"updated"`
+	Failed         int `json:"failed"`
+	Skipped        int `json:"skipped"`
+	AudioGenerated int `json:"audio_generated"`
+	Limit          int `json:"limit"`
+}
+
 type VocabularyEntryDTO struct {
-	ID                   uint                    `json:"id"`
-	Lemma                string                  `json:"lemma"`
-	NormalizedLemma      string                  `json:"normalized_lemma"`
-	EntryType            string                  `json:"entry_type"`
-	SchoolStage          string                  `json:"school_stage"`
-	ParentEntryID        *uint                   `json:"parent_entry_id"`
-	RelationType         string                  `json:"relation_type"`
-	SourceFileName       string                  `json:"source_file_name"`
-	DifficultyFramework  string                  `json:"difficulty_framework"`
-	DifficultyCode       string                  `json:"difficulty_code"`
-	DifficultyLabel      string                  `json:"difficulty_label"`
-	DifficultyLevel      int                     `json:"difficulty_level"`
-	CurriculumScopeCode  string                  `json:"curriculum_scope_code"`
-	CurriculumScopeLabel string                  `json:"curriculum_scope_label"`
-	PrimaryPOS           string                  `json:"primary_pos"`
-	PhoneticUK           string                  `json:"phonetic_uk"`
-	PhoneticUS           string                  `json:"phonetic_us"`
-	DefinitionSummary    string                  `json:"definition_summary"`
-	WordRoot             string                  `json:"word_root"`
-	Prefix               string                  `json:"prefix"`
-	Suffix               string                  `json:"suffix"`
-	MorphologyNote       string                  `json:"morphology_note"`
-	UsageNote            string                  `json:"usage_note"`
-	MemoryTip            string                  `json:"memory_tip"`
-	CommonError          string                  `json:"common_error"`
-	Notes                string                  `json:"notes"`
-	Senses               []VocabularySenseDTO    `json:"senses"`
-	Examples             []VocabularyExampleDTO  `json:"examples"`
-	Relations            []VocabularyRelationDTO `json:"relations"`
-	Forms                []VocabularyFormDTO     `json:"forms"`
-	Metadata             models.JSONB            `json:"metadata"`
+	ID                    uint                      `json:"id"`
+	Lemma                 string                    `json:"lemma"`
+	NormalizedLemma       string                    `json:"normalized_lemma"`
+	EntryType             string                    `json:"entry_type"`
+	SchoolStage           string                    `json:"school_stage"`
+	ParentEntryID         *uint                     `json:"parent_entry_id"`
+	RelationType          string                    `json:"relation_type"`
+	SourceFileName        string                    `json:"source_file_name"`
+	DifficultyFramework   string                    `json:"difficulty_framework"`
+	DifficultyCode        string                    `json:"difficulty_code"`
+	DifficultyLabel       string                    `json:"difficulty_label"`
+	DifficultyLevel       int                       `json:"difficulty_level"`
+	CurriculumScopeCode   string                    `json:"curriculum_scope_code"`
+	CurriculumScopeLabel  string                    `json:"curriculum_scope_label"`
+	PrimaryPOS            string                    `json:"primary_pos"`
+	PhoneticUK            string                    `json:"phonetic_uk"`
+	PhoneticUS            string                    `json:"phonetic_us"`
+	DefinitionSummary     string                    `json:"definition_summary"`
+	WordRoot              string                    `json:"word_root"`
+	Prefix                string                    `json:"prefix"`
+	Suffix                string                    `json:"suffix"`
+	MorphologyNote        string                    `json:"morphology_note"`
+	UsageNote             string                    `json:"usage_note"`
+	MemoryTip             string                    `json:"memory_tip"`
+	CommonError           string                    `json:"common_error"`
+	Notes                 string                    `json:"notes"`
+	EnrichmentStatus      string                    `json:"enrichment_status"`
+	EnrichmentError       string                    `json:"enrichment_error"`
+	EnrichmentAttemptedAt *time.Time                `json:"enrichment_attempted_at"`
+	Senses                []VocabularySenseDTO      `json:"senses"`
+	Examples              []VocabularyExampleDTO    `json:"examples"`
+	Relations             []VocabularyRelationDTO   `json:"relations"`
+	Forms                 []VocabularyFormDTO       `json:"forms"`
+	AudioAssets           []VocabularyAudioAssetDTO `json:"audio_assets"`
+	Metadata              models.JSONB              `json:"metadata"`
 }
 
 type VocabularySenseDTO struct {
@@ -113,6 +139,23 @@ type VocabularyFormDTO struct {
 	FormValue   string `json:"form_value"`
 	Description string `json:"description"`
 	SortOrder   int    `json:"sort_order"`
+}
+
+type VocabularyAudioAssetDTO struct {
+	ID           uint         `json:"id"`
+	ExampleID    *uint        `json:"example_id"`
+	AudioType    string       `json:"audio_type"`
+	Accent       string       `json:"accent"`
+	VoiceName    string       `json:"voice_name"`
+	TextContent  string       `json:"text_content"`
+	StoragePath  string       `json:"storage_path"`
+	PublicURL    string       `json:"public_url"`
+	FileFormat   string       `json:"file_format"`
+	DurationMs   int          `json:"duration_ms"`
+	Provider     string       `json:"provider"`
+	Status       string       `json:"status"`
+	ErrorMessage string       `json:"error_message"`
+	Metadata     models.JSONB `json:"metadata"`
 }
 
 type PaginatedVocabularyEntries struct {
@@ -176,6 +219,21 @@ type vocabularyEnrichmentForm struct {
 	Description string `json:"description"`
 }
 
+type vocabularyEnrichmentAttempt struct {
+	PromptText     string
+	RequestPayload models.JSONB
+	RawResponse    string
+	ParsedResponse models.JSONB
+	DurationMs     int64
+}
+
+func ImportVocabulary(ctx context.Context, request VocabularyImportRequest) (*VocabularyImportSummary, error) {
+	if strings.TrimSpace(request.FilePath) != "" {
+		return ImportVocabularyFromFile(ctx, request)
+	}
+	return ImportVocabularyFromDict(ctx, request)
+}
+
 func ImportVocabularyFromDict(ctx context.Context, request VocabularyImportRequest) (*VocabularyImportSummary, error) {
 	rootDir, err := resolveVocabularyRoot(request.Dir)
 	if err != nil {
@@ -195,116 +253,184 @@ func ImportVocabularyFromDict(ctx context.Context, request VocabularyImportReque
 		llmClient, _ = ai.NewLLMClientFromEnv()
 	}
 	for _, filePath := range files {
-		summary.FilesScanned++
-		result, err := scanner.ExtractText(ctx, filePath)
-		if err != nil {
-			summary.FilesSkipped++
-			continue
-		}
-
-		parsedEntries := parseDictionaryText(result.Text, schoolStage)
-		summary.EntriesParsed += len(parsedEntries)
-		if len(parsedEntries) == 0 {
-			continue
-		}
-
-		candidateEntries := uniqueParsedEntries(parsedEntries)
-		existingLemmas, err := loadExistingVocabularyKeys(candidateEntries)
-		if err != nil {
+		if err := importVocabularyFile(ctx, filePath, schoolStage, llmClient, summary); err != nil {
 			return nil, err
-		}
-
-		enrichedByLemma := map[string]vocabularyEnrichmentResponse{}
-		if len(candidateEntries) > 0 && llmClient != nil {
-			var failures int
-			enrichedByLemma, failures = enrichVocabularyBatch(ctx, llmClient, candidateEntries)
-			summary.EnrichmentFailures += failures
-			summary.EnrichedByModel += len(enrichedByLemma)
-		}
-
-		seenInBatch := make(map[string]struct{}, len(candidateEntries))
-		for _, parsedEntry := range candidateEntries {
-			var enriched *vocabularyEnrichmentResponse
-			if value, ok := enrichedByLemma[parsedEntry.NormalizedLemma]; ok {
-				enriched = &value
-			}
-			finalType := getResolvedEntryType(parsedEntry.EntryType, enriched)
-			key := vocabularyUniqueKey(parsedEntry.NormalizedLemma, finalType)
-			if _, exists := existingLemmas[key]; exists {
-				summary.DuplicateWords++
-				continue
-			}
-			if _, exists := seenInBatch[key]; exists {
-				summary.DuplicateWords++
-				continue
-			}
-			seenInBatch[key] = struct{}{}
-
-			savedPhrases, skippedPhrases, saveErr := saveVocabularyEntry(ctx, filepath.Base(filePath), parsedEntry, enriched)
-			if saveErr != nil {
-				return nil, saveErr
-			}
-			summary.NewWordsSaved++
-			summary.NewPhrasesSaved += savedPhrases
-			summary.DuplicatePhrases += skippedPhrases
 		}
 	}
 
 	return summary, nil
 }
 
+func ImportVocabularyFromFile(ctx context.Context, request VocabularyImportRequest) (*VocabularyImportSummary, error) {
+	filePath := strings.TrimSpace(request.FilePath)
+	if filePath == "" {
+		return nil, fmt.Errorf("file_path is required")
+	}
+
+	absPath, err := filepath.Abs(filePath)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, fmt.Errorf("file_path must be a file: %s", absPath)
+	}
+
+	summary := &VocabularyImportSummary{}
+	schoolStage := normalizeVocabularySchoolStage(request.SchoolStage, filepath.Base(filepath.Dir(absPath)))
+
+	var llmClient ai.LLMClient
+	if request.EnableEnrichment {
+		llmClient, _ = ai.NewLLMClientFromEnv()
+	}
+
+	if err := importVocabularyFile(ctx, absPath, schoolStage, llmClient, summary); err != nil {
+		return nil, err
+	}
+	return summary, nil
+}
+
+func importVocabularyFile(ctx context.Context, filePath string, schoolStage string, llmClient ai.LLMClient, summary *VocabularyImportSummary) error {
+	summary.FilesScanned++
+
+	result, err := scanner.ExtractText(ctx, filePath)
+	if err != nil {
+		summary.FilesSkipped++
+		return nil
+	}
+
+	parsedEntries := parseVocabularyText(result.Text, schoolStage)
+	summary.EntriesParsed += len(parsedEntries)
+	if len(parsedEntries) == 0 {
+		return nil
+	}
+
+	candidateEntries := uniqueParsedEntries(parsedEntries)
+	existingLemmas, err := loadExistingVocabularyKeys(candidateEntries)
+	if err != nil {
+		return err
+	}
+
+	enrichedByLemma := map[string]vocabularyEnrichmentResponse{}
+	if len(candidateEntries) > 0 && llmClient != nil {
+		var failures int
+		enrichedByLemma, failures = enrichVocabularyBatch(ctx, llmClient, candidateEntries)
+		summary.EnrichmentFailures += failures
+		summary.EnrichedByModel += len(enrichedByLemma)
+	}
+
+	seenInBatch := make(map[string]struct{}, len(candidateEntries))
+	for _, parsedEntry := range candidateEntries {
+		var enriched *vocabularyEnrichmentResponse
+		if value, ok := enrichedByLemma[parsedEntry.NormalizedLemma]; ok {
+			enriched = &value
+		}
+		finalType := getResolvedEntryType(parsedEntry.EntryType, enriched)
+		key := vocabularyUniqueKey(parsedEntry.NormalizedLemma, finalType)
+		if _, exists := existingLemmas[key]; exists {
+			summary.DuplicateWords++
+			continue
+		}
+		if _, exists := seenInBatch[key]; exists {
+			summary.DuplicateWords++
+			continue
+		}
+		seenInBatch[key] = struct{}{}
+
+		savedPhrases, skippedPhrases, saveErr := saveVocabularyEntry(ctx, filepath.Base(filePath), parsedEntry, enriched)
+		if saveErr != nil {
+			return saveErr
+		}
+		summary.NewWordsSaved++
+		summary.NewPhrasesSaved += savedPhrases
+		summary.DuplicatePhrases += skippedPhrases
+	}
+
+	return nil
+}
+
 func EnrichPendingVocabulary(ctx context.Context, limit int) (int, int, error) {
+	summary, err := EnrichVocabularyEntries(ctx, VocabularyEnrichRequest{
+		Limit:             limit,
+		RetryFailed:       false,
+		AutoGenerateAudio: false,
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	return summary.Updated, summary.Failed, nil
+}
+
+func EnrichVocabularyEntries(ctx context.Context, request VocabularyEnrichRequest) (*VocabularyEnrichSummary, error) {
+	limit := request.Limit
 	if limit <= 0 {
 		limit = 200
 	}
 
 	client, err := ai.NewLLMClientFromEnv()
 	if err != nil {
-		return 0, 0, err
+		return nil, err
 	}
 
-	var entries []models.VocabularyEntry
-	if err := preloadVocabularyDetails(db.DB).
-		Where("last_analyzed_at IS NULL OR COALESCE(difficulty_code, '') = '' OR COALESCE(curriculum_scope_code, '') = ''").
-		Order("id ASC").
-		Limit(limit).
-		Find(&entries).Error; err != nil {
-		return 0, 0, err
+	entries, err := loadVocabularyEntriesForEnrichment(request, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	summary := &VocabularyEnrichSummary{
+		Selected: len(entries),
+		Limit:    limit,
 	}
 	if len(entries) == 0 {
-		return 0, 0, nil
+		return summary, nil
 	}
 
-	parsed := make([]parsedVocabularyEntry, 0, len(entries))
-	entryByKey := make(map[string]models.VocabularyEntry, len(entries))
 	for _, entry := range entries {
-		item := parsedVocabularyEntry{
-			Lemma:             entry.Lemma,
-			NormalizedLemma:   entry.NormalizedLemma,
-			EntryType:         entry.EntryType,
-			SchoolStage:       entry.SchoolStage,
-			PrimaryPOS:        entry.PrimaryPOS,
-			DefinitionSummary: entry.DefinitionSummary,
-			RawContent:        entry.RawContent,
+		if !shouldAttemptVocabularyEnrichment(entry, request) {
+			summary.Skipped++
+			continue
 		}
-		parsed = append(parsed, item)
-		entryByKey[entry.NormalizedLemma] = entry
+
+		beforeSnapshot := buildVocabularyEntrySnapshot(entry)
+		enriched, attempt, enrichErr := enrichVocabularyEntry(ctx, client, entry)
+		if enrichErr != nil {
+			summary.Failed++
+			logVocabularyEnrichmentAttempt(entry.ID, client, attempt, enrichErr)
+			if auditErr := saveVocabularyEnrichmentAudit(ctx, entry.ID, client, ai.CompletionOptions{Temperature: 0.1}, attempt, beforeSnapshot, nil, models.VocabularyEnrichmentAuditStatusFailed, enrichErr.Error()); auditErr != nil {
+				return nil, auditErr
+			}
+			if err := markVocabularyEnrichmentFailed(ctx, entry.ID, enrichErr.Error()); err != nil {
+				return nil, err
+			}
+			continue
+		}
+
+		if err := updateVocabularyEnrichment(ctx, entry, enriched); err != nil {
+			summary.Failed++
+			logVocabularyEnrichmentAttempt(entry.ID, client, attempt, err)
+			if auditErr := saveVocabularyEnrichmentAudit(ctx, entry.ID, client, ai.CompletionOptions{Temperature: 0.1}, attempt, beforeSnapshot, nil, models.VocabularyEnrichmentAuditStatusFailed, err.Error()); auditErr != nil {
+				return nil, auditErr
+			}
+			if markErr := markVocabularyEnrichmentFailed(ctx, entry.ID, err.Error()); markErr != nil {
+				return nil, markErr
+			}
+			continue
+		}
+		summary.Updated++
+		afterSnapshot, snapshotErr := loadVocabularyEntrySnapshot(ctx, entry.ID)
+		if snapshotErr != nil {
+			return nil, snapshotErr
+		}
+		logVocabularyEnrichmentAttempt(entry.ID, client, attempt, nil)
+		if auditErr := saveVocabularyEnrichmentAudit(ctx, entry.ID, client, ai.CompletionOptions{Temperature: 0.1}, attempt, beforeSnapshot, afterSnapshot, models.VocabularyEnrichmentAuditStatusSuccess, ""); auditErr != nil {
+			return nil, auditErr
+		}
 	}
 
-	enrichedByLemma, failedCount := enrichVocabularyBatch(ctx, client, parsed)
-	updatedCount := 0
-	for key, enriched := range enrichedByLemma {
-		entry, ok := entryByKey[key]
-		if !ok {
-			continue
-		}
-		if err := updateVocabularyEnrichment(ctx, entry, enriched); err != nil {
-			failedCount++
-			continue
-		}
-		updatedCount++
-	}
-	return updatedCount, failedCount, nil
+	return summary, nil
 }
 
 func ListVocabularyEntries(filter VocabularyListFilter) (*PaginatedVocabularyEntries, error) {
@@ -318,20 +444,7 @@ func ListVocabularyEntries(filter VocabularyListFilter) (*PaginatedVocabularyEnt
 	}
 	offset := (page - 1) * pageSize
 
-	query := db.DB.Model(&models.VocabularyEntry{})
-	if strings.TrimSpace(filter.Query) != "" {
-		normalized := models.NormalizeLookupToken(filter.Query)
-		query = query.Where("normalized_lemma LIKE ?", "%"+normalized+"%")
-	}
-	if strings.TrimSpace(filter.EntryType) != "" {
-		query = query.Where("entry_type = ?", strings.TrimSpace(filter.EntryType))
-	}
-	if strings.TrimSpace(filter.SchoolStage) != "" {
-		query = query.Where("school_stage IN ?", []string{strings.TrimSpace(filter.SchoolStage), "all"})
-	}
-	if strings.TrimSpace(filter.DifficultyCode) != "" {
-		query = query.Where("difficulty_code = ?", strings.TrimSpace(filter.DifficultyCode))
-	}
+	query := applyVocabularyListFilter(db.DB.Model(&models.VocabularyEntry{}), filter)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -361,6 +474,23 @@ func ListVocabularyEntries(filter VocabularyListFilter) (*PaginatedVocabularyEnt
 	}, nil
 }
 
+func applyVocabularyListFilter(query *gorm.DB, filter VocabularyListFilter) *gorm.DB {
+	if strings.TrimSpace(filter.Query) != "" {
+		normalized := models.NormalizeLookupToken(filter.Query)
+		query = query.Where("normalized_lemma LIKE ?", "%"+normalized+"%")
+	}
+	if strings.TrimSpace(filter.EntryType) != "" {
+		query = query.Where("entry_type = ?", strings.TrimSpace(filter.EntryType))
+	}
+	if strings.TrimSpace(filter.SchoolStage) != "" {
+		query = query.Where("school_stage IN ?", []string{strings.TrimSpace(filter.SchoolStage), "all"})
+	}
+	if strings.TrimSpace(filter.DifficultyCode) != "" {
+		query = query.Where("difficulty_code = ?", strings.TrimSpace(filter.DifficultyCode))
+	}
+	return query
+}
+
 func GetVocabularyEntry(id uint) (*VocabularyEntryDTO, error) {
 	var entry models.VocabularyEntry
 	if err := preloadVocabularyDetails(db.DB).
@@ -371,12 +501,247 @@ func GetVocabularyEntry(id uint) (*VocabularyEntryDTO, error) {
 	return &dto, nil
 }
 
+func GetVocabularyEntryByLemma(lemma string) (*VocabularyEntryDTO, error) {
+	rawLemma := strings.TrimSpace(lemma)
+	normalizedLemma := models.NormalizeLookupToken(rawLemma)
+	if normalizedLemma == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+
+	var entries []models.VocabularyEntry
+	if err := preloadVocabularyDetails(db.DB).
+		Where("lemma = ? OR normalized_lemma = ?", rawLemma, normalizedLemma).
+		Order("id ASC").
+		Find(&entries).Error; err != nil {
+		return nil, err
+	}
+
+	entry, ok := selectVocabularyEntryByLemma(entries, rawLemma, normalizedLemma)
+	if !ok {
+		return nil, gorm.ErrRecordNotFound
+	}
+
+	dto := buildVocabularyEntryDTO(entry)
+	return &dto, nil
+}
+
+func DeleteVocabularyEntry(id uint) error {
+	var entry models.VocabularyEntry
+	if err := db.DB.First(&entry, id).Error; err != nil {
+		return err
+	}
+	return db.DB.Delete(&entry).Error
+}
+
 func preloadVocabularyDetails(query *gorm.DB) *gorm.DB {
 	return query.
 		Preload("Senses", func(tx *gorm.DB) *gorm.DB { return tx.Order("sense_order ASC") }).
 		Preload("Examples", func(tx *gorm.DB) *gorm.DB { return tx.Order("example_order ASC") }).
 		Preload("Relations", func(tx *gorm.DB) *gorm.DB { return tx.Order("sort_order ASC") }).
-		Preload("Forms", func(tx *gorm.DB) *gorm.DB { return tx.Order("sort_order ASC") })
+		Preload("Forms", func(tx *gorm.DB) *gorm.DB { return tx.Order("sort_order ASC") }).
+		Preload("AudioAssets", func(tx *gorm.DB) *gorm.DB { return tx.Order("audio_type ASC").Order("id ASC") })
+}
+
+func selectVocabularyEntryByLemma(entries []models.VocabularyEntry, rawLemma string, normalizedLemma string) (models.VocabularyEntry, bool) {
+	for _, entry := range entries {
+		if entry.Lemma == rawLemma {
+			return entry, true
+		}
+	}
+
+	for _, entry := range entries {
+		if entry.NormalizedLemma == normalizedLemma {
+			return entry, true
+		}
+	}
+
+	return models.VocabularyEntry{}, false
+}
+
+func loadVocabularyEntriesForEnrichment(request VocabularyEnrichRequest, limit int) ([]models.VocabularyEntry, error) {
+	query := preloadVocabularyDetails(db.DB.Model(&models.VocabularyEntry{})).Order("id ASC")
+
+	if len(request.EntryIDs) > 0 {
+		query = query.Where("id IN ?", request.EntryIDs)
+	} else {
+		query = applyVocabularyListFilter(query, VocabularyListFilter{
+			Query:          request.Query,
+			EntryType:      request.EntryType,
+			SchoolStage:    request.SchoolStage,
+			DifficultyCode: request.DifficultyCode,
+		})
+		if !request.RetryFailed {
+			query = query.Where("COALESCE(enrichment_status, '') = '' OR enrichment_status = ?", models.VocabularyEnrichmentStatusPending)
+		}
+		query = query.Limit(limit)
+	}
+
+	var entries []models.VocabularyEntry
+	if err := query.Find(&entries).Error; err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
+func shouldAttemptVocabularyEnrichment(entry models.VocabularyEntry, request VocabularyEnrichRequest) bool {
+	if request.RetryFailed {
+		return true
+	}
+	return strings.TrimSpace(entry.EnrichmentStatus) == "" || entry.EnrichmentStatus == models.VocabularyEnrichmentStatusPending
+}
+
+func enrichVocabularyEntry(ctx context.Context, client ai.LLMClient, entry models.VocabularyEntry) (vocabularyEnrichmentResponse, vocabularyEnrichmentAttempt, error) {
+	parsed := parsedVocabularyEntry{
+		Lemma:             entry.Lemma,
+		NormalizedLemma:   entry.NormalizedLemma,
+		EntryType:         entry.EntryType,
+		SchoolStage:       entry.SchoolStage,
+		PrimaryPOS:        entry.PrimaryPOS,
+		DefinitionSummary: entry.DefinitionSummary,
+		RawContent:        entry.RawContent,
+	}
+
+	items, attempt, err := enrichVocabularySingle(ctx, client, parsed)
+	if err != nil {
+		return vocabularyEnrichmentResponse{}, attempt, err
+	}
+	if len(items) == 0 {
+		return vocabularyEnrichmentResponse{}, attempt, fmt.Errorf("empty enrichment result")
+	}
+	return items[0], attempt, nil
+}
+
+func enrichVocabularySingle(ctx context.Context, client ai.LLMClient, entry parsedVocabularyEntry) ([]vocabularyEnrichmentResponse, vocabularyEnrichmentAttempt, error) {
+	prompt := buildVocabularyEnrichmentPrompt([]parsedVocabularyEntry{entry})
+	options := ai.CompletionOptions{Temperature: 0.1}
+	requestPayload := ai.BuildCompletionRequestPayload(client.Provider(), client.Model(), prompt, options)
+	startedAt := time.Now()
+	content, err := client.Complete(ctx, prompt, options)
+	attempt := vocabularyEnrichmentAttempt{
+		PromptText:     prompt,
+		RequestPayload: toJSONB(requestPayload),
+		DurationMs:     time.Since(startedAt).Milliseconds(),
+	}
+	if err != nil {
+		return nil, attempt, fmt.Errorf("LLM request failed (provider=%s model=%s): %w", client.Provider(), client.Model(), err)
+	}
+	attempt.RawResponse = content
+
+	items, parseErr := parseVocabularyEnrichmentResponse(content)
+	if parseErr != nil {
+		return nil, attempt, fmt.Errorf(
+			"LLM response parse failed (provider=%s model=%s): %v; response=%s",
+			client.Provider(),
+			client.Model(),
+			parseErr,
+			summarizeLLMResponse(content),
+		)
+	}
+	attempt.ParsedResponse = toJSONB(models.JSONB{"items": items})
+
+	return items, attempt, nil
+}
+
+func markVocabularyEnrichmentFailed(ctx context.Context, entryID uint, failureReason string) error {
+	now := time.Now()
+	return db.DB.WithContext(ctx).Model(&models.VocabularyEntry{}).
+		Where("id = ?", entryID).
+		Updates(map[string]interface{}{
+			"enrichment_status":       models.VocabularyEnrichmentStatusFailed,
+			"enrichment_error":        strings.TrimSpace(failureReason),
+			"enrichment_attempted_at": &now,
+		}).Error
+}
+
+func logVocabularyEnrichmentAttempt(entryID uint, client ai.LLMClient, attempt vocabularyEnrichmentAttempt, err error) {
+	requestPayloadBytes, _ := json.Marshal(attempt.RequestPayload)
+	log.Printf(
+		"vocabulary enrichment request entry_id=%d provider=%s model=%s duration_ms=%d payload=%s",
+		entryID,
+		client.Provider(),
+		client.Model(),
+		attempt.DurationMs,
+		string(requestPayloadBytes),
+	)
+	if err != nil {
+		log.Printf(
+			"vocabulary enrichment response entry_id=%d provider=%s model=%s error=%v raw_response=%s",
+			entryID,
+			client.Provider(),
+			client.Model(),
+			err,
+			attempt.RawResponse,
+		)
+		return
+	}
+	log.Printf(
+		"vocabulary enrichment response entry_id=%d provider=%s model=%s raw_response=%s",
+		entryID,
+		client.Provider(),
+		client.Model(),
+		attempt.RawResponse,
+	)
+}
+
+func saveVocabularyEnrichmentAudit(
+	ctx context.Context,
+	entryID uint,
+	client ai.LLMClient,
+	options ai.CompletionOptions,
+	attempt vocabularyEnrichmentAttempt,
+	beforeSnapshot models.JSONB,
+	afterSnapshot models.JSONB,
+	status string,
+	errorMessage string,
+) error {
+	audit := models.VocabularyEnrichmentAudit{
+		EntryID:        entryID,
+		Provider:       client.Provider(),
+		Model:          client.Model(),
+		Temperature:    options.Temperature,
+		Status:         status,
+		DurationMs:     attempt.DurationMs,
+		PromptText:     attempt.PromptText,
+		RequestPayload: attempt.RequestPayload,
+		RawResponse:    attempt.RawResponse,
+		ParsedResponse: attempt.ParsedResponse,
+		BeforeSnapshot: beforeSnapshot,
+		AfterSnapshot:  afterSnapshot,
+		ErrorMessage:   strings.TrimSpace(errorMessage),
+	}
+	return db.DB.WithContext(ctx).Create(&audit).Error
+}
+
+func loadVocabularyEntrySnapshot(ctx context.Context, entryID uint) (models.JSONB, error) {
+	entry, err := GetVocabularyEntry(entryID)
+	if err != nil {
+		return nil, err
+	}
+	return toJSONB(entry), nil
+}
+
+func buildVocabularyEntrySnapshot(entry models.VocabularyEntry) models.JSONB {
+	dto := buildVocabularyEntryDTO(entry)
+	return toJSONB(dto)
+}
+
+func toJSONB(value interface{}) models.JSONB {
+	if value == nil {
+		return nil
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return models.JSONB{
+			"_error": err.Error(),
+		}
+	}
+	var decoded models.JSONB
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return models.JSONB{
+			"_raw": string(raw),
+		}
+	}
+	return decoded
 }
 
 func resolveVocabularyRoot(dir string) (string, error) {
@@ -412,7 +777,7 @@ func listVocabularyFiles(rootDir string) ([]string, error) {
 			return nil
 		}
 		switch strings.ToLower(filepath.Ext(path)) {
-		case ".doc", ".docx", ".txt", ".md":
+		case ".doc", ".docx", ".txt", ".md", ".pdf":
 			files = append(files, path)
 		}
 		return nil
@@ -472,6 +837,19 @@ func vocabularyUniqueKey(normalizedLemma string, entryType string) string {
 	return normalizedLemma + "::" + entryType
 }
 
+func detectVocabularySourceDictionary(sourceFileName string) string {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(sourceFileName))) {
+	case ".pdf":
+		return "pdf"
+	case ".doc", ".docx":
+		return "document"
+	case ".txt", ".md":
+		return "text"
+	default:
+		return "dict"
+	}
+}
+
 func saveVocabularyEntry(ctx context.Context, sourceFileName string, parsedEntry parsedVocabularyEntry, enriched *vocabularyEnrichmentResponse) (int, int, error) {
 	now := time.Now()
 	entry := models.VocabularyEntry{
@@ -480,12 +858,13 @@ func saveVocabularyEntry(ctx context.Context, sourceFileName string, parsedEntry
 		EntryType:           parsedEntry.EntryType,
 		SchoolStage:         parsedEntry.SchoolStage,
 		SourceFileName:      sourceFileName,
-		SourceDictionary:    "dict",
+		SourceDictionary:    detectVocabularySourceDictionary(sourceFileName),
 		DifficultyFramework: models.VocabularyDifficultyFrameworkSchoolV2,
 		PrimaryPOS:          parsedEntry.PrimaryPOS,
 		DefinitionSummary:   parsedEntry.DefinitionSummary,
 		Notes:               parsedEntry.Notes,
 		RawContent:          parsedEntry.RawContent,
+		EnrichmentStatus:    models.VocabularyEnrichmentStatusPending,
 		LastAnalyzedAt:      nil,
 	}
 
@@ -629,6 +1008,9 @@ func applyVocabularyEnrichment(
 	entry.MemoryTip = strings.TrimSpace(enriched.MemoryTip)
 	entry.CommonError = strings.TrimSpace(enriched.CommonError)
 	entry.Notes = appendJoinedText(entry.Notes, enriched.Notes)
+	entry.EnrichmentStatus = models.VocabularyEnrichmentStatusSuccess
+	entry.EnrichmentError = ""
+	entry.EnrichmentAttemptedAt = &analyzedAt
 	entry.LastAnalyzedAt = &analyzedAt
 	if len(enriched.Metadata) > 0 {
 		entry.Metadata = models.JSONB(enriched.Metadata)
@@ -769,6 +1151,19 @@ func enrichVocabularyBatchWithFallback(ctx context.Context, client ai.LLMClient,
 	return append(leftItems, rightItems...), leftFailures + rightFailures
 }
 
+func summarizeLLMResponse(content string) string {
+	normalized := strings.Join(strings.Fields(strings.TrimSpace(content)), " ")
+	if normalized == "" {
+		return "<empty>"
+	}
+
+	const limit = 240
+	if len(normalized) <= limit {
+		return normalized
+	}
+	return normalized[:limit] + "..."
+}
+
 func buildVocabularyEnrichmentPrompt(entries []parsedVocabularyEntry) string {
 	payloadBytes, _ := json.Marshal(entries)
 	return `You are a structured English vocabulary analysis engine for a Chinese learning app.
@@ -903,27 +1298,30 @@ func updateVocabularyEnrichment(ctx context.Context, entry models.VocabularyEntr
 		if err := tx.Model(&models.VocabularyEntry{}).
 			Where("id = ?", entry.ID).
 			Updates(map[string]interface{}{
-				"entry_type":             updatedEntry.EntryType,
-				"difficulty_framework":   updatedEntry.DifficultyFramework,
-				"difficulty_code":        updatedEntry.DifficultyCode,
-				"difficulty_label":       updatedEntry.DifficultyLabel,
-				"difficulty_level":       updatedEntry.DifficultyLevel,
-				"curriculum_scope_code":  updatedEntry.CurriculumScopeCode,
-				"curriculum_scope_label": updatedEntry.CurriculumScopeLabel,
-				"primary_pos":            updatedEntry.PrimaryPOS,
-				"phonetic_uk":            updatedEntry.PhoneticUK,
-				"phonetic_us":            updatedEntry.PhoneticUS,
-				"definition_summary":     updatedEntry.DefinitionSummary,
-				"word_root":              updatedEntry.WordRoot,
-				"prefix":                 updatedEntry.Prefix,
-				"suffix":                 updatedEntry.Suffix,
-				"morphology_note":        updatedEntry.MorphologyNote,
-				"usage_note":             updatedEntry.UsageNote,
-				"memory_tip":             updatedEntry.MemoryTip,
-				"common_error":           updatedEntry.CommonError,
-				"notes":                  updatedEntry.Notes,
-				"metadata":               updatedEntry.Metadata,
-				"last_analyzed_at":       updatedEntry.LastAnalyzedAt,
+				"entry_type":              updatedEntry.EntryType,
+				"difficulty_framework":    updatedEntry.DifficultyFramework,
+				"difficulty_code":         updatedEntry.DifficultyCode,
+				"difficulty_label":        updatedEntry.DifficultyLabel,
+				"difficulty_level":        updatedEntry.DifficultyLevel,
+				"curriculum_scope_code":   updatedEntry.CurriculumScopeCode,
+				"curriculum_scope_label":  updatedEntry.CurriculumScopeLabel,
+				"primary_pos":             updatedEntry.PrimaryPOS,
+				"phonetic_uk":             updatedEntry.PhoneticUK,
+				"phonetic_us":             updatedEntry.PhoneticUS,
+				"definition_summary":      updatedEntry.DefinitionSummary,
+				"word_root":               updatedEntry.WordRoot,
+				"prefix":                  updatedEntry.Prefix,
+				"suffix":                  updatedEntry.Suffix,
+				"morphology_note":         updatedEntry.MorphologyNote,
+				"usage_note":              updatedEntry.UsageNote,
+				"memory_tip":              updatedEntry.MemoryTip,
+				"common_error":            updatedEntry.CommonError,
+				"notes":                   updatedEntry.Notes,
+				"enrichment_status":       updatedEntry.EnrichmentStatus,
+				"enrichment_error":        updatedEntry.EnrichmentError,
+				"enrichment_attempted_at": updatedEntry.EnrichmentAttemptedAt,
+				"metadata":                updatedEntry.Metadata,
+				"last_analyzed_at":        updatedEntry.LastAnalyzedAt,
 			}).Error; err != nil {
 			return err
 		}
@@ -1153,37 +1551,66 @@ func buildVocabularyEntryDTO(entry models.VocabularyEntry) VocabularyEntryDTO {
 		})
 	}
 
+	audioAssets := make([]VocabularyAudioAssetDTO, 0, len(entry.AudioAssets))
+	for _, asset := range entry.AudioAssets {
+		publicURL := ""
+		if asset.Status == models.VocabularyAudioStatusSuccess && fileExists(asset.StoragePath) {
+			publicURL = buildVocabularyAudioPublicURL(asset.StoragePath)
+		}
+
+		audioAssets = append(audioAssets, VocabularyAudioAssetDTO{
+			ID:           asset.ID,
+			ExampleID:    asset.ExampleID,
+			AudioType:    asset.AudioType,
+			Accent:       asset.Accent,
+			VoiceName:    asset.VoiceName,
+			TextContent:  asset.TextContent,
+			StoragePath:  asset.StoragePath,
+			PublicURL:    publicURL,
+			FileFormat:   asset.FileFormat,
+			DurationMs:   asset.DurationMs,
+			Provider:     asset.Provider,
+			Status:       asset.Status,
+			ErrorMessage: asset.ErrorMessage,
+			Metadata:     asset.Metadata,
+		})
+	}
+
 	return VocabularyEntryDTO{
-		ID:                   entry.ID,
-		Lemma:                entry.Lemma,
-		NormalizedLemma:      entry.NormalizedLemma,
-		EntryType:            entry.EntryType,
-		SchoolStage:          entry.SchoolStage,
-		ParentEntryID:        entry.ParentEntryID,
-		RelationType:         entry.RelationType,
-		SourceFileName:       entry.SourceFileName,
-		DifficultyFramework:  entry.DifficultyFramework,
-		DifficultyCode:       entry.DifficultyCode,
-		DifficultyLabel:      entry.DifficultyLabel,
-		DifficultyLevel:      entry.DifficultyLevel,
-		CurriculumScopeCode:  entry.CurriculumScopeCode,
-		CurriculumScopeLabel: entry.CurriculumScopeLabel,
-		PrimaryPOS:           entry.PrimaryPOS,
-		PhoneticUK:           entry.PhoneticUK,
-		PhoneticUS:           entry.PhoneticUS,
-		DefinitionSummary:    entry.DefinitionSummary,
-		WordRoot:             entry.WordRoot,
-		Prefix:               entry.Prefix,
-		Suffix:               entry.Suffix,
-		MorphologyNote:       entry.MorphologyNote,
-		UsageNote:            entry.UsageNote,
-		MemoryTip:            entry.MemoryTip,
-		CommonError:          entry.CommonError,
-		Notes:                entry.Notes,
-		Senses:               senses,
-		Examples:             examples,
-		Relations:            relations,
-		Forms:                forms,
-		Metadata:             entry.Metadata,
+		ID:                    entry.ID,
+		Lemma:                 entry.Lemma,
+		NormalizedLemma:       entry.NormalizedLemma,
+		EntryType:             entry.EntryType,
+		SchoolStage:           entry.SchoolStage,
+		ParentEntryID:         entry.ParentEntryID,
+		RelationType:          entry.RelationType,
+		SourceFileName:        entry.SourceFileName,
+		DifficultyFramework:   entry.DifficultyFramework,
+		DifficultyCode:        entry.DifficultyCode,
+		DifficultyLabel:       entry.DifficultyLabel,
+		DifficultyLevel:       entry.DifficultyLevel,
+		CurriculumScopeCode:   entry.CurriculumScopeCode,
+		CurriculumScopeLabel:  entry.CurriculumScopeLabel,
+		PrimaryPOS:            entry.PrimaryPOS,
+		PhoneticUK:            entry.PhoneticUK,
+		PhoneticUS:            entry.PhoneticUS,
+		DefinitionSummary:     entry.DefinitionSummary,
+		WordRoot:              entry.WordRoot,
+		Prefix:                entry.Prefix,
+		Suffix:                entry.Suffix,
+		MorphologyNote:        entry.MorphologyNote,
+		UsageNote:             entry.UsageNote,
+		MemoryTip:             entry.MemoryTip,
+		CommonError:           entry.CommonError,
+		Notes:                 entry.Notes,
+		EnrichmentStatus:      entry.EnrichmentStatus,
+		EnrichmentError:       entry.EnrichmentError,
+		EnrichmentAttemptedAt: entry.EnrichmentAttemptedAt,
+		Senses:                senses,
+		Examples:              examples,
+		Relations:             relations,
+		Forms:                 forms,
+		AudioAssets:           audioAssets,
+		Metadata:              entry.Metadata,
 	}
 }

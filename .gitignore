@@ -1,6 +1,9 @@
 # Project-local data and generated assets
 /examData/
 /PROJECT_SPEC.md
+/backend/storage/
+/yinpin/
+/ralph/
 /frontend/node_modules/
 /frontend/dist/
 

@@ -1,11 +1,31 @@
 package services
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"exam-assistant-backend/internal/ai"
 	"exam-assistant-backend/internal/models"
 )
+
+type stubLLMClient struct {
+	content string
+	err     error
+}
+
+func (s stubLLMClient) Complete(ctx context.Context, prompt string, options ai.CompletionOptions) (string, error) {
+	return s.content, s.err
+}
+
+func (s stubLLMClient) Provider() string {
+	return "stub"
+}
+
+func (s stubLLMClient) Model() string {
+	return "stub-model"
+}
 
 func TestApplyVocabularyEnrichmentBuildsStructuredDetails(t *testing.T) {
 	t.Parallel()
@@ -82,5 +102,25 @@ func TestApplyVocabularyEnrichmentBuildsStructuredDetails(t *testing.T) {
 	}
 	if entry.LastAnalyzedAt == nil {
 		t.Fatalf("expected analyzed time to be set")
+	}
+}
+
+func TestEnrichVocabularySingleReturnsDetailedParseError(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := enrichVocabularySingle(context.Background(), stubLLMClient{
+		content: "```json\n[{\"lemma\":\"record\",}]\n```",
+	}, parsedVocabularyEntry{
+		Lemma:           "record",
+		NormalizedLemma: "record",
+	})
+	if err == nil {
+		t.Fatalf("expected parse error")
+	}
+	if !strings.Contains(err.Error(), "LLM response parse failed") {
+		t.Fatalf("expected detailed parse error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "response=") {
+		t.Fatalf("expected response snippet in error, got %v", err)
 	}
 }

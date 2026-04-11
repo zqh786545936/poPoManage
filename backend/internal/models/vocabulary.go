@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
 
 const (
 	VocabularyEntryTypeWord   = "word"
@@ -36,47 +40,56 @@ const (
 	VocabularyFormVerb              = "verb_form"
 	VocabularyFormAdjective         = "adjective_form"
 	VocabularyFormAdverb            = "adverb_form"
+
+	VocabularyEnrichmentStatusPending = "pending"
+	VocabularyEnrichmentStatusSuccess = "success"
+	VocabularyEnrichmentStatusFailed  = "failed"
 )
 
 type VocabularyEntry struct {
-	ID                   uint       `gorm:"primaryKey" json:"id"`
-	Lemma                string     `gorm:"size:255;not null" json:"lemma"`
-	NormalizedLemma      string     `gorm:"size:255;not null;index" json:"normalized_lemma"`
-	EntryType            string     `gorm:"size:20;not null;index" json:"entry_type"`
-	SchoolStage          string     `gorm:"size:20;not null;default:'junior';index" json:"school_stage"`
-	ParentEntryID        *uint      `gorm:"index" json:"parent_entry_id"`
-	RelationType         string     `gorm:"size:32" json:"relation_type"`
-	SourceFileName       string     `gorm:"size:255;index" json:"source_file_name"`
-	SourceDictionary     string     `gorm:"size:255" json:"source_dictionary"`
-	DifficultyFramework  string     `gorm:"size:64;index" json:"difficulty_framework"`
-	DifficultyCode       string     `gorm:"size:32;index" json:"difficulty_code"`
-	DifficultyLabel      string     `gorm:"size:64" json:"difficulty_label"`
-	DifficultyLevel      int        `gorm:"default:0;index" json:"difficulty_level"`
-	CurriculumScopeCode  string     `gorm:"size:32;index" json:"curriculum_scope_code"`
-	CurriculumScopeLabel string     `gorm:"size:64" json:"curriculum_scope_label"`
-	PrimaryPOS           string     `gorm:"size:64;index" json:"primary_pos"`
-	PhoneticUK           string     `gorm:"size:128" json:"phonetic_uk"`
-	PhoneticUS           string     `gorm:"size:128" json:"phonetic_us"`
-	DefinitionSummary    string     `gorm:"type:text" json:"definition_summary"`
-	WordRoot             string     `gorm:"size:255" json:"word_root"`
-	Prefix               string     `gorm:"size:255" json:"prefix"`
-	Suffix               string     `gorm:"size:255" json:"suffix"`
-	MorphologyNote       string     `gorm:"type:text" json:"morphology_note"`
-	UsageNote            string     `gorm:"type:text" json:"usage_note"`
-	MemoryTip            string     `gorm:"type:text" json:"memory_tip"`
-	CommonError          string     `gorm:"type:text" json:"common_error"`
-	Notes                string     `gorm:"type:text" json:"notes"`
-	RawContent           string     `gorm:"type:text" json:"raw_content"`
-	LastAnalyzedAt       *time.Time `json:"last_analyzed_at"`
-	Metadata             JSONB      `gorm:"type:jsonb" json:"metadata"`
-	CreatedAt            time.Time  `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt            time.Time  `gorm:"autoUpdateTime" json:"updated_at"`
+	ID                    uint           `gorm:"primaryKey" json:"id"`
+	Lemma                 string         `gorm:"size:255;not null" json:"lemma"`
+	NormalizedLemma       string         `gorm:"size:255;not null;index" json:"normalized_lemma"`
+	EntryType             string         `gorm:"size:20;not null;index" json:"entry_type"`
+	SchoolStage           string         `gorm:"size:20;not null;default:'junior';index" json:"school_stage"`
+	ParentEntryID         *uint          `gorm:"index" json:"parent_entry_id"`
+	RelationType          string         `gorm:"size:32" json:"relation_type"`
+	SourceFileName        string         `gorm:"size:255;index" json:"source_file_name"`
+	SourceDictionary      string         `gorm:"size:255" json:"source_dictionary"`
+	DifficultyFramework   string         `gorm:"size:64;index" json:"difficulty_framework"`
+	DifficultyCode        string         `gorm:"size:32;index" json:"difficulty_code"`
+	DifficultyLabel       string         `gorm:"size:64" json:"difficulty_label"`
+	DifficultyLevel       int            `gorm:"default:0;index" json:"difficulty_level"`
+	CurriculumScopeCode   string         `gorm:"size:32;index" json:"curriculum_scope_code"`
+	CurriculumScopeLabel  string         `gorm:"size:64" json:"curriculum_scope_label"`
+	PrimaryPOS            string         `gorm:"size:64;index" json:"primary_pos"`
+	PhoneticUK            string         `gorm:"size:128" json:"phonetic_uk"`
+	PhoneticUS            string         `gorm:"size:128" json:"phonetic_us"`
+	DefinitionSummary     string         `gorm:"type:text" json:"definition_summary"`
+	WordRoot              string         `gorm:"size:255" json:"word_root"`
+	Prefix                string         `gorm:"size:255" json:"prefix"`
+	Suffix                string         `gorm:"size:255" json:"suffix"`
+	MorphologyNote        string         `gorm:"type:text" json:"morphology_note"`
+	UsageNote             string         `gorm:"type:text" json:"usage_note"`
+	MemoryTip             string         `gorm:"type:text" json:"memory_tip"`
+	CommonError           string         `gorm:"type:text" json:"common_error"`
+	Notes                 string         `gorm:"type:text" json:"notes"`
+	RawContent            string         `gorm:"type:text" json:"raw_content"`
+	EnrichmentStatus      string         `gorm:"size:20;not null;default:'pending';index" json:"enrichment_status"`
+	EnrichmentError       string         `gorm:"type:text" json:"enrichment_error"`
+	EnrichmentAttemptedAt *time.Time     `json:"enrichment_attempted_at"`
+	LastAnalyzedAt        *time.Time     `json:"last_analyzed_at"`
+	Metadata              JSONB          `gorm:"type:jsonb" json:"metadata"`
+	CreatedAt             time.Time      `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt             time.Time      `gorm:"autoUpdateTime" json:"updated_at"`
+	DeletedAt             gorm.DeletedAt `gorm:"index" json:"-"`
 
-	ParentEntry *VocabularyEntry     `gorm:"foreignKey:ParentEntryID" json:"parent_entry,omitempty"`
-	Senses      []VocabularySense    `gorm:"foreignKey:EntryID;constraint:OnDelete:CASCADE" json:"senses,omitempty"`
-	Examples    []VocabularyExample  `gorm:"foreignKey:EntryID;constraint:OnDelete:CASCADE" json:"examples,omitempty"`
-	Relations   []VocabularyRelation `gorm:"foreignKey:EntryID;constraint:OnDelete:CASCADE" json:"relations,omitempty"`
-	Forms       []VocabularyForm     `gorm:"foreignKey:EntryID;constraint:OnDelete:CASCADE" json:"forms,omitempty"`
+	ParentEntry *VocabularyEntry       `gorm:"foreignKey:ParentEntryID" json:"parent_entry,omitempty"`
+	Senses      []VocabularySense      `gorm:"foreignKey:EntryID;constraint:OnDelete:CASCADE" json:"senses,omitempty"`
+	Examples    []VocabularyExample    `gorm:"foreignKey:EntryID;constraint:OnDelete:CASCADE" json:"examples,omitempty"`
+	Relations   []VocabularyRelation   `gorm:"foreignKey:EntryID;constraint:OnDelete:CASCADE" json:"relations,omitempty"`
+	Forms       []VocabularyForm       `gorm:"foreignKey:EntryID;constraint:OnDelete:CASCADE" json:"forms,omitempty"`
+	AudioAssets []VocabularyAudioAsset `gorm:"foreignKey:EntryID;constraint:OnDelete:CASCADE" json:"audio_assets,omitempty"`
 }
 
 type VocabularySense struct {

@@ -72,6 +72,8 @@ func migrateSchema() error {
 		&models.VocabularyExample{},
 		&models.VocabularyRelation{},
 		&models.VocabularyForm{},
+		&models.VocabularyEnrichmentAudit{},
+		&models.VocabularyAudioAsset{},
 		&models.PracticeSession{},
 		&models.PracticeSessionGroup{},
 		&models.SessionQuestion{},
@@ -202,14 +204,22 @@ func migrateSchema() error {
 			ON question_knowledge_points (question_id, normalized_point)`,
 		`CREATE INDEX IF NOT EXISTS idx_question_knowledge_points_normalized
 			ON question_knowledge_points (normalized_point)`,
+		`DROP INDEX IF EXISTS idx_vocabulary_entries_normalized_type`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_vocabulary_entries_normalized_type
-			ON vocabulary_entries (normalized_lemma, entry_type)`,
+			ON vocabulary_entries (normalized_lemma, entry_type)
+			WHERE deleted_at IS NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_vocabulary_entries_stage_difficulty
 			ON vocabulary_entries (school_stage, difficulty_level)`,
 		`CREATE INDEX IF NOT EXISTS idx_vocabulary_entries_scope_stage
 			ON vocabulary_entries (curriculum_scope_code, school_stage)`,
 		`CREATE INDEX IF NOT EXISTS idx_vocabulary_entries_framework_difficulty
 			ON vocabulary_entries (difficulty_framework, difficulty_code)`,
+		`CREATE INDEX IF NOT EXISTS idx_vocabulary_entries_enrichment_status
+			ON vocabulary_entries (enrichment_status, last_analyzed_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_vocabulary_enrichment_audits_entry_created
+			ON vocabulary_enrichment_audits (entry_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_vocabulary_enrichment_audits_status_created
+			ON vocabulary_enrichment_audits (status, created_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_vocabulary_entries_parent_relation
 			ON vocabulary_entries (parent_entry_id, relation_type)`,
 		`CREATE INDEX IF NOT EXISTS idx_vocabulary_senses_entry_order
@@ -222,6 +232,12 @@ func migrateSchema() error {
 			ON vocabulary_relations (normalized_related, relation_type)`,
 		`CREATE INDEX IF NOT EXISTS idx_vocabulary_forms_entry_type_order
 			ON vocabulary_forms (entry_id, form_type, sort_order)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_vocabulary_audio_assets_unique_target
+			ON vocabulary_audio_assets (entry_id, COALESCE(example_id, 0), audio_type, accent)`,
+		`CREATE INDEX IF NOT EXISTS idx_vocabulary_audio_assets_entry_type
+			ON vocabulary_audio_assets (entry_id, audio_type, accent)`,
+		`CREATE INDEX IF NOT EXISTS idx_vocabulary_audio_assets_example
+			ON vocabulary_audio_assets (example_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_practice_sessions_stage_region
 			ON practice_sessions (school_stage, region_code)`,
 		`CREATE INDEX IF NOT EXISTS idx_practice_session_groups_session_display_order

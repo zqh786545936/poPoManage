@@ -69,38 +69,51 @@ func (c *llmClient) Complete(ctx context.Context, prompt string, options Complet
 	}
 }
 
-func (c *llmClient) completeDoubao(ctx context.Context, prompt string, options CompletionOptions) (string, error) {
-	requestBody := map[string]any{
-		"model":       c.cfg.LLMModel,
-		"temperature": options.Temperature,
-		"messages": []map[string]any{
-			{
-				"role": "user",
-				"content": []map[string]string{
-					{
-						"type": "text",
-						"text": prompt,
+func BuildCompletionRequestPayload(provider string, model string, prompt string, options CompletionOptions) map[string]any {
+	switch provider {
+	case ProviderDoubao:
+		return map[string]any{
+			"model":       model,
+			"temperature": options.Temperature,
+			"messages": []map[string]any{
+				{
+					"role": "user",
+					"content": []map[string]string{
+						{
+							"type": "text",
+							"text": prompt,
+						},
 					},
 				},
 			},
-		},
+		}
+	case ProviderGLM:
+		return map[string]any{
+			"model":       model,
+			"temperature": options.Temperature,
+			"messages": []map[string]string{
+				{
+					"role":    "user",
+					"content": prompt,
+				},
+			},
+		}
+	default:
+		return map[string]any{
+			"model":       model,
+			"temperature": options.Temperature,
+			"prompt":      prompt,
+		}
 	}
+}
 
+func (c *llmClient) completeDoubao(ctx context.Context, prompt string, options CompletionOptions) (string, error) {
+	requestBody := BuildCompletionRequestPayload(c.cfg.LLMProvider, c.cfg.LLMModel, prompt, options)
 	return c.doCompletionRequest(ctx, c.cfg.DoubaoEndpoint, c.cfg.DoubaoAPIKey, requestBody)
 }
 
 func (c *llmClient) completeGLM(ctx context.Context, prompt string, options CompletionOptions) (string, error) {
-	requestBody := map[string]any{
-		"model":       c.cfg.LLMModel,
-		"temperature": options.Temperature,
-		"messages": []map[string]string{
-			{
-				"role":    "user",
-				"content": prompt,
-			},
-		},
-	}
-
+	requestBody := BuildCompletionRequestPayload(c.cfg.LLMProvider, c.cfg.LLMModel, prompt, options)
 	return c.doCompletionRequest(ctx, c.cfg.GLMEndpoint, c.cfg.GLMToken(), requestBody)
 }
 

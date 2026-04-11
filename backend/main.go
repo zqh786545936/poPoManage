@@ -7,6 +7,7 @@ import (
 	"exam-assistant-backend/internal/ai"
 	"exam-assistant-backend/internal/db"
 	"exam-assistant-backend/internal/handlers"
+	"exam-assistant-backend/internal/services"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -25,12 +26,20 @@ func main() {
 	if err := runtimeConfig.ValidateOCR(); err != nil {
 		log.Printf("OCR runtime warning: %v", err)
 	}
+	if err := runtimeConfig.ValidateTTS(); err != nil {
+		log.Printf("TTS runtime warning: %v", err)
+	}
 
 	// 初始化数据库
 	db.InitDB()
 
 	// 创建 Gin 实例
 	r := gin.Default()
+	audioRoot, err := services.ResolveVocabularyAudioOutputRoot()
+	if err != nil {
+		log.Fatalf("Failed to resolve vocabulary audio root: %v", err)
+	}
+	r.StaticFS("/api/vocabulary/audio", gin.Dir(audioRoot, false))
 
 	// 简单的健康检查接口
 	r.GET("/api/ping", func(c *gin.Context) {
@@ -54,7 +63,11 @@ func main() {
 		api.GET("/questions/:id", handlers.GetQuestionDetail)
 		api.POST("/vocabulary/import", handlers.ImportVocabulary)
 		api.POST("/vocabulary/enrich", handlers.EnrichVocabulary)
+		api.POST("/vocabulary/audio/generate", handlers.GenerateVocabularyAudio)
 		api.GET("/vocabulary", handlers.GetVocabularyEntries)
+		api.GET("/vocabulary/lookup", handlers.GetVocabularyEntryByLemma)
+		api.POST("/vocabulary/:id/enrich", handlers.EnrichVocabularyEntry)
+		api.DELETE("/vocabulary/:id", handlers.DeleteVocabularyEntry)
 		api.GET("/vocabulary/:id", handlers.GetVocabularyEntry)
 		api.POST("/practice-sessions", handlers.CreatePracticeSession)
 		api.GET("/practice-sessions/:id", handlers.GetPracticeSession)

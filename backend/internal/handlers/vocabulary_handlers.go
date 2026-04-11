@@ -21,7 +21,7 @@ func ImportVocabulary(c *gin.Context) {
 		}
 	}
 
-	summary, err := services.ImportVocabularyFromDict(c.Request.Context(), request)
+	summary, err := services.ImportVocabulary(c.Request.Context(), request)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, err.Error())
 		return
@@ -31,16 +31,24 @@ func ImportVocabulary(c *gin.Context) {
 
 func EnrichVocabulary(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "200"))
-	updated, failed, err := services.EnrichPendingVocabulary(c.Request.Context(), limit)
+	var request services.VocabularyEnrichRequest
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&request); err != nil {
+			respondError(c, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+	if request.Limit <= 0 {
+		request.Limit = limit
+	}
+	request.AutoGenerateAudio = false
+
+	summary, err := services.EnrichVocabularyEntries(c.Request.Context(), request)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	respondSuccess(c, gin.H{
-		"updated": updated,
-		"failed":  failed,
-		"limit":   limit,
-	})
+	respondSuccess(c, summary)
 }
 
 func GetVocabularyEntries(c *gin.Context) {
@@ -79,4 +87,89 @@ func GetVocabularyEntry(c *gin.Context) {
 		return
 	}
 	respondSuccess(c, entry)
+}
+
+func GetVocabularyEntryByLemma(c *gin.Context) {
+	lemma := strings.TrimSpace(c.Query("lemma"))
+	if lemma == "" {
+		respondError(c, http.StatusBadRequest, "lemma is required")
+		return
+	}
+
+	entry, err := services.GetVocabularyEntryByLemma(lemma)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "vocabulary entry not found")
+			return
+		}
+		respondError(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	respondSuccess(c, entry)
+}
+
+func EnrichVocabularyEntry(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid vocabulary id")
+		return
+	}
+
+	summary, err := services.EnrichVocabularyEntries(c.Request.Context(), services.VocabularyEnrichRequest{
+		EntryIDs:          []uint{uint(id)},
+		Limit:             1,
+		RetryFailed:       true,
+		AutoGenerateAudio: false,
+	})
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	entry, detailErr := services.GetVocabularyEntry(uint(id))
+	if detailErr != nil {
+		respondError(c, http.StatusInternalServerError, detailErr.Error())
+		return
+	}
+
+	respondSuccess(c, gin.H{
+		"summary": summary,
+		"entry":   entry,
+	})
+}
+
+func DeleteVocabularyEntry(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "invalid vocabulary id")
+		return
+	}
+
+	if err := services.DeleteVocabularyEntry(uint(id)); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondError(c, http.StatusNotFound, "vocabulary entry not found")
+			return
+		}
+		respondError(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	respondSuccess(c, gin.H{"deleted": true})
+}
+
+func GenerateVocabularyAudio(c *gin.Context) {
+	var request services.VocabularyAudioGenerateRequest
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&request); err != nil {
+			respondError(c, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+
+	summary, err := services.GenerateVocabularyAudio(c.Request.Context(), request)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	respondSuccess(c, summary)
 }

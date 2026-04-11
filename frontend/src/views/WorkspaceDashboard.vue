@@ -1,8 +1,11 @@
-<script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+﻿<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  enrichVocabulary,
+  deleteVocabularyEntry,
+  enrichVocabularyEntries,
+  enrichVocabularyEntry,
+  generateVocabularyAudio,
   getPapers,
   getQuestionDetail,
   getQuestions,
@@ -14,397 +17,112 @@ import {
   triggerScan
 } from '../api'
 
-type SchoolStage = 'junior' | 'primary'
-
-type ScanStatus = {
-  status: 'idle' | 'processing'
-  sub_dir?: string
-  school_stage?: SchoolStage
-}
-
-type PaperSummary = {
-  id: number
-  original_file_name: string
-  parsed_display_name: string
-  school_stage: SchoolStage
-  region_name: string
-  exam_year: number
-  question_count: number
-  status: string
-}
-
-type QuestionRow = {
-  id: number
-  question_no: number
-  question_type_code: string
-  question_stem: string
-  core_words: string[]
-  paper: {
-    parsed_display_name: string
-    region_name: string
-    exam_year: number
-  }
-  group?: {
-    title?: string
-    material_text?: string
-    requires_material_first?: boolean
-  }
-}
-
-type QuestionOption = {
-  key: string
-  text: string
-}
-
-type QuestionDetail = QuestionRow & {
-  options: QuestionOption[]
-  correct_answer: string
-  solution_thought: string
-  knowledge_points: string[]
-  error_analysis?: Record<string, string>
-}
-
-type VocabularyRow = {
-  id: number
-  lemma: string
-  entry_type: string
-  school_stage: SchoolStage | 'all'
-  difficulty_code: string
-  difficulty_label: string
-  primary_pos: string
-  definition_summary: string
-  source_file_name: string
-}
-
-type VocabularySense = {
-  id: number
-  part_of_speech: string
-  meaning_zh: string
-  meaning_en: string
-  usage_note: string
-  grammar_pattern: string
-}
-
-type VocabularyExample = {
-  id: number
-  english_sentence: string
-  chinese_translation: string
-  example_type: string
-}
-
-type VocabularyDetail = VocabularyRow & {
-  difficulty_framework: string
-  curriculum_scope_code: string
-  curriculum_scope_label: string
-  phonetic_uk: string
-  phonetic_us: string
-  word_root: string
-  prefix: string
-  suffix: string
-  morphology_note: string
-  usage_note: string
-  memory_tip: string
-  common_error: string
-  notes: string
-  senses: VocabularySense[]
-  examples: VocabularyExample[]
-  relations: Array<{
-    id: number
-    relation_type: string
-    related_text: string
-    note: string
-  }>
-  forms: Array<{
-    id: number
-    form_type: string
-    form_value: string
-    description: string
-  }>
-}
-
-type VocabularyImportSummary = {
-  files_scanned: number
-  files_skipped: number
-  entries_parsed: number
-  new_words_saved: number
-  new_phrases_saved: number
-  duplicate_words: number
-  duplicate_phrases: number
-  enriched_by_model: number
-  enrichment_failures: number
-}
-
-type VocabularyEnrichSummary = {
-  updated: number
-  failed: number
-  limit: number
-}
-
-type PaginatedResponse<T> = {
-  items: T[]
-  total: number
-  page: number
-  limit: number
-}
-
 const activeTab = ref<'vocabulary' | 'questions'>('vocabulary')
-const questionSearchMode = ref<'word' | 'paper'>('word')
-
-const selectedSchoolStage = ref<SchoolStage>('junior')
-const scanSchoolStage = ref<SchoolStage>('junior')
+const selectedSchoolStage = ref<'junior' | 'primary'>('junior')
+const scanSchoolStage = ref<'junior' | 'primary'>('junior')
 const selectedScanFolder = ref('')
 const scanFolders = ref<string[]>([])
-const papers = ref<PaperSummary[]>([])
+const papers = ref<any[]>([])
+const isScanning = ref(false)
+const scanTimer = ref<number | null>(null)
 
+const questionSearchMode = ref<'word' | 'paper'>('word')
 const questionKeyword = ref('')
 const selectedPaper = ref<number | ''>('')
-const questions = ref<QuestionRow[]>([])
+const questions = ref<any[]>([])
 const questionTotal = ref(0)
 const questionPage = ref(1)
 const questionPageSize = ref(10)
 const questionDialogVisible = ref(false)
-const currentQuestion = ref<QuestionDetail | null>(null)
+const currentQuestion = ref<any>(null)
 
 const vocabularyDir = ref('ju')
-const vocabularyStage = ref<SchoolStage>('junior')
+const vocabularyStage = ref<'junior' | 'primary'>('junior')
 const vocabularyQuery = ref('')
 const vocabularyEntryType = ref('')
 const vocabularyDifficulty = ref('')
-const vocabularyRows = ref<VocabularyRow[]>([])
+const vocabularyRows = ref<any[]>([])
 const vocabularyTotal = ref(0)
 const vocabularyPage = ref(1)
 const vocabularyPageSize = ref(10)
 const vocabularyDialogVisible = ref(false)
-const currentVocabulary = ref<VocabularyDetail | null>(null)
-const lastImportSummary = ref<VocabularyImportSummary | null>(null)
-const lastEnrichSummary = ref<VocabularyEnrichSummary | null>(null)
-
-const isScanning = ref(false)
+const currentVocabulary = ref<any>(null)
+const lastImportSummary = ref<any>(null)
+const lastEnrichSummary = ref<any>(null)
+const lastAudioSummary = ref<any>(null)
 const isImportingVocabulary = ref(false)
 const isEnrichingVocabulary = ref(false)
-const scanTimer = ref<number | null>(null)
+const isGeneratingAudio = ref(false)
+const enrichingIds = ref<number[]>([])
+const deletingIds = ref<number[]>([])
 
-const stageLabel = (value: string) => {
-  switch (value) {
-    case 'primary':
-      return '小学'
-    case 'junior':
-      return '初中'
-    case 'all':
-      return '通用'
-    default:
-      return value || '未标注'
-  }
-}
-
-const questionTypeLabel = (value: string) => {
-  switch (value) {
-    case 'single_choice':
-      return '单项选择'
-    case 'grammar_fill':
-      return '语法填空'
-    case 'reading_comprehension':
-      return '阅读理解'
-    case 'cloze':
-      return '完形填空'
-    default:
-      return value || '未知题型'
-  }
-}
-
-const entryTypeLabel = (value: string) => {
-  switch (value) {
-    case 'phrase':
-      return '短语'
-    case 'word':
-      return '单词'
-    default:
-      return value || '未标注'
-  }
-}
-
-const difficultyText = (row: VocabularyRow) => row.difficulty_label || row.difficulty_code || '待补全'
-
-const relationTypeLabel = (value: string) => {
-  switch (value) {
-    case 'synonym':
-      return '近义词'
-    case 'antonym':
-      return '反义词'
-    case 'phrase':
-      return '相关短语'
-    case 'collocation':
-      return '固定搭配'
-    case 'derivative':
-      return '派生词'
-    case 'confusable':
-      return '易混词'
-    default:
-      return value || '关系'
-  }
-}
-
-const formTypeLabel = (value: string) => {
-  switch (value) {
-    case 'plural':
-      return '复数'
-    case 'third_person_singular':
-      return '第三人称单数'
-    case 'past_tense':
-      return '过去式'
-    case 'past_participle':
-      return '过去分词'
-    case 'present_participle':
-      return '现在分词'
-    case 'comparative':
-      return '比较级'
-    case 'superlative':
-      return '最高级'
-    case 'noun_form':
-      return '名词形式'
-    case 'verb_form':
-      return '动词形式'
-    case 'adjective_form':
-      return '形容词形式'
-    case 'adverb_form':
-      return '副词形式'
-    default:
-      return value || '词形'
-  }
-}
-
-const difficultyTagType = (value: string) => {
-  switch (value) {
-    case 'primary':
-      return 'success'
-    case 'basic':
-      return 'primary'
-    case 'intermediate':
-      return 'warning'
-    case 'advanced':
-      return 'danger'
-    default:
-      return 'info'
-  }
-}
+const currentVocabularyIds = computed(() => vocabularyRows.value.map((item) => item.id))
+const pendingVocabularyIds = computed(() =>
+  vocabularyRows.value
+    .filter((item) => !item.enrichment_status || item.enrichment_status === 'pending')
+    .map((item) => item.id)
+)
+const stageLabel = (v: string) => ({ primary: '小学', junior: '初中', all: '通用' }[v] || v || '未标注')
+const entryTypeLabel = (v: string) => (v === 'phrase' ? '短语' : '单词')
+const questionTypeLabel = (v: string) => ({ single_choice: '单项选择', grammar_fill: '语法填空', reading_comprehension: '阅读理解', cloze: '完形填空' }[v] || v || '未知题型')
+const relationTypeLabel = (v: string) => ({ synonym: '近义词', antonym: '反义词', phrase: '相关短语', collocation: '固定搭配', derivative: '派生词', confusable: '易混词' }[v] || v || '其他')
+const formTypeLabel = (v: string) => ({ plural: '复数', third_person_singular: '第三人称单数', past_tense: '过去式', past_participle: '过去分词', present_participle: '现在分词', comparative: '比较级', superlative: '最高级', noun_form: '名词形式', verb_form: '动词形式', adjective_form: '形容词形式', adverb_form: '副词形式' }[v] || v || '其他')
+const enrichStatusLabel = (v: string) => ({ pending: '未补全', success: '补全成功', failed: '补全失败' }[v] || '未补全')
+const enrichStatusType = (v: string) => ({ pending: 'info', success: 'success', failed: 'danger' }[v] || 'info')
+const difficultyTagType = (v: string) => ({ primary_core: 'success', junior_foundation: 'primary', junior_core: 'warning', senior_extension: 'danger' }[v] || 'info')
+const hasAudio = (row: any) => (row.audio_assets || []).some((item: any) => item.status === 'success' && item.public_url)
+const isEntryEnriching = (id: number) => enrichingIds.value.includes(id)
+const isEntryDeleting = (id: number) => deletingIds.value.includes(id)
 
 const fetchScanFolders = async () => {
-  try {
-    const result = await getScanFolders()
-    scanFolders.value = Array.isArray(result) ? result : []
-  } catch (error) {
-    console.error('failed to fetch scan folders', error)
-  }
+  try { scanFolders.value = (await getScanFolders()) || [] } catch (error) { console.error(error) }
 }
-
 const fetchPapers = async () => {
-  try {
-    const result = await getPapers({ school_stage: selectedSchoolStage.value })
-    papers.value = Array.isArray(result) ? result : []
-  } catch (error) {
-    console.error('failed to fetch papers', error)
-  }
+  try { papers.value = (await getPapers({ school_stage: selectedSchoolStage.value })) || [] } catch (error) { console.error(error) }
 }
-
 const fetchQuestions = async () => {
-  const params: {
-    page: number
-    pageSize: number
-    school_stage: SchoolStage
-    word?: string
-    paper_id?: number
-  } = {
-    page: questionPage.value,
-    pageSize: questionPageSize.value,
-    school_stage: selectedSchoolStage.value
-  }
-
+  const params: Record<string, unknown> = { page: questionPage.value, pageSize: questionPageSize.value, school_stage: selectedSchoolStage.value }
   if (questionSearchMode.value === 'word') {
-    const keyword = questionKeyword.value.trim()
-    if (!keyword) {
-      questions.value = []
-      questionTotal.value = 0
-      return
-    }
-    params.word = keyword
+    if (!questionKeyword.value.trim()) return void ((questions.value = []), (questionTotal.value = 0))
+    params.word = questionKeyword.value.trim()
   } else {
-    if (!selectedPaper.value) {
-      questions.value = []
-      questionTotal.value = 0
-      return
-    }
+    if (!selectedPaper.value) return void ((questions.value = []), (questionTotal.value = 0))
     params.paper_id = selectedPaper.value
   }
-
-  try {
-    const result = (await getQuestions(params)) as PaginatedResponse<QuestionRow>
-    questions.value = result?.items || []
-    questionTotal.value = result?.total || 0
-  } catch (error) {
-    console.error('failed to fetch questions', error)
-  }
+  const result = await getQuestions(params as never)
+  questions.value = result?.items || []
+  questionTotal.value = result?.total || 0
 }
-
 const fetchVocabulary = async () => {
-  try {
-    const result = (await getVocabularyEntries({
-      query: vocabularyQuery.value.trim() || undefined,
-      entry_type: vocabularyEntryType.value || undefined,
-      school_stage: vocabularyStage.value,
-      difficulty_code: vocabularyDifficulty.value || undefined,
-      page: vocabularyPage.value,
-      pageSize: vocabularyPageSize.value
-    })) as PaginatedResponse<VocabularyRow>
-    vocabularyRows.value = result?.items || []
-    vocabularyTotal.value = result?.total || 0
-  } catch (error) {
-    console.error('failed to fetch vocabulary', error)
-  }
+  const result = await getVocabularyEntries({
+    query: vocabularyQuery.value.trim() || undefined,
+    entry_type: vocabularyEntryType.value || undefined,
+    school_stage: vocabularyStage.value,
+    difficulty_code: vocabularyDifficulty.value || undefined,
+    page: vocabularyPage.value,
+    pageSize: vocabularyPageSize.value
+  })
+  vocabularyRows.value = result?.items || []
+  vocabularyTotal.value = result?.total || 0
 }
-
-const viewQuestionDetail = async (row: QuestionRow) => {
-  try {
-    currentQuestion.value = (await getQuestionDetail(row.id)) as QuestionDetail
-    questionDialogVisible.value = true
-  } catch (error) {
-    console.error('failed to get question detail', error)
-    ElMessage.error('获取题目详情失败')
-  }
+const refreshCurrentVocabulary = async () => {
+  if (currentVocabulary.value) currentVocabulary.value = await getVocabularyEntry(currentVocabulary.value.id)
 }
-
-const viewVocabularyDetail = async (row: VocabularyRow) => {
-  try {
-    currentVocabulary.value = (await getVocabularyEntry(row.id)) as VocabularyDetail
-    vocabularyDialogVisible.value = true
-  } catch (error) {
-    console.error('failed to get vocabulary detail', error)
-    ElMessage.error('获取单词详情失败')
-  }
-}
-
 const stopPollingStatus = () => {
-  if (scanTimer.value !== null) {
-    window.clearInterval(scanTimer.value)
-    scanTimer.value = null
-  }
+  if (scanTimer.value !== null) { window.clearInterval(scanTimer.value); scanTimer.value = null }
 }
-
 const startPollingStatus = () => {
   stopPollingStatus()
   scanTimer.value = window.setInterval(async () => {
     try {
-      const result = (await getTaskStatus()) as ScanStatus
-      if (result?.status === 'processing') {
-        isScanning.value = true
-        return
-      }
-
+      const result = await getTaskStatus()
+      if (result?.status === 'processing') return
       stopPollingStatus()
       isScanning.value = false
       await fetchPapers()
       ElMessage.success('试卷扫描完成')
     } catch (error) {
-      console.error('failed to poll scan status', error)
+      console.error(error)
       stopPollingStatus()
       isScanning.value = false
     }
@@ -414,74 +132,135 @@ const startPollingStatus = () => {
 const handleScan = async () => {
   try {
     isScanning.value = true
-    await triggerScan({
-      sub_dir: selectedScanFolder.value || undefined,
-      school_stage: scanSchoolStage.value
-    })
+    await triggerScan({ sub_dir: selectedScanFolder.value || undefined, school_stage: scanSchoolStage.value })
     ElMessage.success('已启动试卷扫描任务')
     startPollingStatus()
   } catch (error) {
-    console.error('failed to start scan', error)
+    console.error(error)
     isScanning.value = false
     ElMessage.error('启动扫描失败')
   }
 }
-
 const handleQuestionStageChange = async () => {
   selectedPaper.value = ''
   questionPage.value = 1
-  questions.value = []
-  questionTotal.value = 0
   await fetchPapers()
 }
-
 const handleQuestionSearch = async () => {
   questionPage.value = 1
   await fetchQuestions()
 }
-
 const handleVocabularySearch = async () => {
   vocabularyPage.value = 1
   await fetchVocabulary()
 }
-
 const handleImportVocabulary = async () => {
   try {
     isImportingVocabulary.value = true
-    const result = (await importVocabulary({
-      dir: vocabularyDir.value.trim() || undefined,
-      school_stage: vocabularyStage.value
-    })) as VocabularyImportSummary
-    lastImportSummary.value = result
+    lastImportSummary.value = await importVocabulary({ dir: vocabularyDir.value.trim() || undefined, school_stage: vocabularyStage.value })
     ElMessage.success('单词同步完成')
     await fetchVocabulary()
   } catch (error) {
-    console.error('failed to import vocabulary', error)
+    console.error(error)
     ElMessage.error('同步单词失败')
   } finally {
     isImportingVocabulary.value = false
   }
 }
-
-const handleEnrichVocabulary = async () => {
+const handleBatchEnrich = async () => {
+  if (!pendingVocabularyIds.value.length) return ElMessage.warning('当前列表没有待补全的单词')
   try {
     isEnrichingVocabulary.value = true
-    const result = (await enrichVocabulary(100)) as VocabularyEnrichSummary
-    lastEnrichSummary.value = result
-    ElMessage.success('单词补全完成')
+    lastEnrichSummary.value = await enrichVocabularyEntries({ entry_ids: pendingVocabularyIds.value, limit: pendingVocabularyIds.value.length, retry_failed: false, auto_generate_audio: false })
+    ElMessage.success(`补全完成：成功 ${lastEnrichSummary.value.updated}，失败 ${lastEnrichSummary.value.failed}，跳过 ${lastEnrichSummary.value.skipped}`)
     await fetchVocabulary()
+    await refreshCurrentVocabulary()
   } catch (error) {
-    console.error('failed to enrich vocabulary', error)
-    ElMessage.error('补全单词信息失败')
+    console.error(error)
+    ElMessage.error('批量补全失败')
   } finally {
     isEnrichingVocabulary.value = false
+  }
+}
+const handleBatchAudio = async () => {
+  if (!currentVocabularyIds.value.length) return ElMessage.warning('当前列表没有可补音频的单词')
+  try {
+    isGeneratingAudio.value = true
+    lastAudioSummary.value = await generateVocabularyAudio({ entry_ids: currentVocabularyIds.value, limit: currentVocabularyIds.value.length, accent: 'us', include_examples: true, only_missing_audio: true })
+    ElMessage.success(`音频完成：单词 ${lastAudioSummary.value.word_audio_generated}，例句 ${lastAudioSummary.value.example_audio_generated}`)
+    await fetchVocabulary()
+    await refreshCurrentVocabulary()
+  } catch (error) {
+    console.error(error)
+    ElMessage.error('批量补音频失败')
+  } finally {
+    isGeneratingAudio.value = false
+  }
+}
+const handleSingleEnrich = async (row: any) => {
+  if (isEntryEnriching(row.id)) return
+  enrichingIds.value = [...enrichingIds.value, row.id]
+  try {
+    const result = await enrichVocabularyEntry(row.id)
+    lastEnrichSummary.value = result.summary
+    if (currentVocabulary.value?.id === row.id) currentVocabulary.value = result.entry
+    ElMessage.success(`已补全 ${row.lemma} 的单词信息`)
+  } catch (error) {
+    console.error(error)
+    ElMessage.error(`补全 ${row.lemma} 失败`)
+  } finally {
+    enrichingIds.value = enrichingIds.value.filter((item) => item !== row.id)
+    await fetchVocabulary()
+    await refreshCurrentVocabulary()
+  }
+}
+const showFailureReason = (row: any) => {
+  ElMessageBox.alert(row.enrichment_error || '暂无失败原因', '补全失败原因', { confirmButtonText: '知道了' })
+}
+const viewQuestionDetail = async (row: any) => {
+  currentQuestion.value = await getQuestionDetail(row.id)
+  questionDialogVisible.value = true
+}
+const viewVocabularyDetail = async (row: any) => {
+  currentVocabulary.value = await getVocabularyEntry(row.id)
+  vocabularyDialogVisible.value = true
+}
+const handleDeleteVocabulary = async (row: any) => {
+  if (isEntryDeleting(row.id)) return
+  try {
+    await ElMessageBox.confirm(`确认删除词条“${row.lemma}”？删除后会从词库列表中隐藏，但不会物理清除数据库记录。`, '删除词条', {
+      type: 'warning',
+      confirmButtonText: '确认删除',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+
+  deletingIds.value = [...deletingIds.value, row.id]
+  try {
+    await deleteVocabularyEntry(row.id)
+    if (currentVocabulary.value?.id === row.id) {
+      currentVocabulary.value = null
+      vocabularyDialogVisible.value = false
+    }
+    ElMessage.success(`已删除 ${row.lemma}`)
+    if (vocabularyRows.value.length === 1 && vocabularyPage.value > 1) {
+      vocabularyPage.value -= 1
+    }
+    await fetchVocabulary()
+  } catch (error) {
+    console.error(error)
+    ElMessage.error(`删除 ${row.lemma} 失败`)
+  } finally {
+    deletingIds.value = deletingIds.value.filter((item) => item !== row.id)
   }
 }
 
 onMounted(async () => {
   await Promise.all([fetchScanFolders(), fetchPapers(), fetchVocabulary()])
   try {
-    const status = (await getTaskStatus()) as ScanStatus
+    const status = await getTaskStatus()
     if (status?.status === 'processing') {
       isScanning.value = true
       selectedScanFolder.value = status.sub_dir || ''
@@ -489,748 +268,136 @@ onMounted(async () => {
       startPollingStatus()
     }
   } catch (error) {
-    console.error('failed to fetch scan status', error)
+    console.error(error)
   }
 })
-
-onUnmounted(() => {
-  stopPollingStatus()
-})
+onUnmounted(stopPollingStatus)
 </script>
 
 <template>
   <div class="page-shell">
-    <section class="hero-panel">
-      <div class="hero-copy">
+    <section class="hero">
+      <div>
         <p class="eyebrow">Exam Data Workspace</p>
-        <h1>题库检索与单词同步</h1>
-        <p class="hero-text">
-          这里集中处理试卷扫描、按考点词搜索题目、同步
-          <code>dict</code>
-          目录中的单词和短语，并查看同步后的释义、难度、例句、词根词缀等内容。
-        </p>
+        <h1>题库检索与单词补全</h1>
+        <p class="desc">已补全词条仍可正常查询和查看详情。列表页的补全全部只处理未补全词条；补全成功的词条不再显示补全按钮，失败词条仍可手动重试并查看失败原因。</p>
       </div>
-
-      <div class="hero-actions">
-        <div class="action-card">
-          <div class="action-head">
-            <div>
-              <h2>试卷扫描</h2>
-              <p>按目录增量扫描试卷，自动写入题型和题目结构。</p>
-            </div>
-            <el-tag :type="isScanning ? 'warning' : 'success'">
-              {{ isScanning ? '扫描中' : '空闲' }}
-            </el-tag>
+      <div class="hero-cards">
+        <el-card shadow="never">
+          <div class="card-head"><h3>试卷扫描</h3><el-tag :type="isScanning ? 'warning' : 'success'">{{ isScanning ? '扫描中' : '空闲' }}</el-tag></div>
+          <div class="controls">
+            <el-select v-model="selectedScanFolder" placeholder="选择 examData 子目录"><el-option label="全部目录" value="" /><el-option v-for="folder in scanFolders" :key="folder" :label="folder" :value="folder" /></el-select>
+            <el-select v-model="scanSchoolStage"><el-option label="初中" value="junior" /><el-option label="小学" value="primary" /></el-select>
+            <el-button type="primary" :loading="isScanning" @click="handleScan">{{ isScanning ? '扫描进行中...' : '开始扫描试卷' }}</el-button>
           </div>
-          <div class="control-grid">
-            <el-select v-model="selectedScanFolder" placeholder="选择 examData 子目录">
-              <el-option label="全部目录" value="" />
-              <el-option v-for="folder in scanFolders" :key="folder" :label="folder" :value="folder" />
-            </el-select>
-            <el-select v-model="scanSchoolStage">
-              <el-option label="初中" value="junior" />
-              <el-option label="小学" value="primary" />
-            </el-select>
-            <el-button type="primary" :loading="isScanning" @click="handleScan">
-              {{ isScanning ? '扫描进行中...' : '开始扫描试卷' }}
-            </el-button>
-          </div>
-        </div>
-
-        <div class="action-card">
-          <div class="action-head">
-            <div>
-              <h2>单词同步</h2>
-              <p>从 <code>dict</code> 子目录导入词条，自动去重，并可继续补全难度与释义。</p>
-            </div>
-            <el-tag type="info">{{ stageLabel(vocabularyStage) }}</el-tag>
-          </div>
-          <div class="control-grid">
+        </el-card>
+        <el-card shadow="never">
+          <div class="card-head"><h3>词库同步</h3><el-tag type="info">{{ stageLabel(vocabularyStage) }}</el-tag></div>
+          <div class="controls">
             <el-input v-model="vocabularyDir" placeholder="dict 子目录，例如 ju" />
-            <el-select v-model="vocabularyStage">
-              <el-option label="初中" value="junior" />
-              <el-option label="小学" value="primary" />
-            </el-select>
-            <div class="button-row">
-              <el-button type="success" :loading="isImportingVocabulary" @click="handleImportVocabulary">
-                同步单词
-              </el-button>
-              <el-button type="warning" :loading="isEnrichingVocabulary" @click="handleEnrichVocabulary">
-                补全难度与详情
-              </el-button>
-            </div>
+            <el-select v-model="vocabularyStage"><el-option label="初中" value="junior" /><el-option label="小学" value="primary" /></el-select>
+            <el-button type="success" :loading="isImportingVocabulary" @click="handleImportVocabulary">同步单词</el-button>
           </div>
-        </div>
+        </el-card>
       </div>
     </section>
 
-    <section class="summary-grid">
-      <el-card class="summary-card" shadow="hover">
-        <p class="summary-label">已加载试卷</p>
-        <p class="summary-value">{{ papers.length }}</p>
-      </el-card>
-      <el-card class="summary-card" shadow="hover">
-        <p class="summary-label">当前词条总数</p>
-        <p class="summary-value">{{ vocabularyTotal }}</p>
-      </el-card>
-      <el-card class="summary-card" shadow="hover">
-        <p class="summary-label">题目检索学段</p>
-        <p class="summary-value">{{ stageLabel(selectedSchoolStage) }}</p>
-      </el-card>
-      <el-card class="summary-card" shadow="hover">
-        <p class="summary-label">词库同步学段</p>
-        <p class="summary-value">{{ stageLabel(vocabularyStage) }}</p>
-      </el-card>
-    </section>
-
-    <el-tabs v-model="activeTab" class="main-tabs">
+    <el-tabs v-model="activeTab" class="tabs">
       <el-tab-pane label="单词库" name="vocabulary">
-        <el-card class="content-card" shadow="never">
-          <template #header>
-            <div class="section-head">
-              <div>
-                <h2>同步结果查看</h2>
-                <p>按单词、短语、学段和难度查看已同步内容，点击即可查看完整详情。</p>
-              </div>
-            </div>
-          </template>
-
-          <div class="toolbar wrap-toolbar">
-            <el-input
-              v-model="vocabularyQuery"
-              class="wide-control"
-              placeholder="搜索单词或短语，例如 ability / look forward to"
-              @keyup.enter="handleVocabularySearch"
-            />
-            <el-select v-model="vocabularyEntryType" clearable placeholder="类型" class="short-control">
-              <el-option label="单词" value="word" />
-              <el-option label="短语" value="phrase" />
-            </el-select>
-            <el-select v-model="vocabularyStage" placeholder="学段" class="short-control">
-              <el-option label="初中" value="junior" />
-              <el-option label="小学" value="primary" />
-            </el-select>
-            <el-select v-model="vocabularyDifficulty" clearable placeholder="难度" class="short-control">
-              <el-option label="启蒙" value="primary" />
-              <el-option label="基础" value="basic" />
-              <el-option label="中等" value="intermediate" />
-              <el-option label="进阶" value="advanced" />
-            </el-select>
+        <el-card shadow="never">
+          <div class="toolbar">
+            <el-input v-model="vocabularyQuery" class="grow" placeholder="搜索单词或短语" @keyup.enter="handleVocabularySearch" />
+            <el-select v-model="vocabularyEntryType" clearable placeholder="类型"><el-option label="单词" value="word" /><el-option label="短语" value="phrase" /></el-select>
+            <el-select v-model="vocabularyStage"><el-option label="初中" value="junior" /><el-option label="小学" value="primary" /></el-select>
+            <el-select v-model="vocabularyDifficulty" clearable placeholder="难度"><el-option label="小学核心" value="primary_core" /><el-option label="初中基础" value="junior_foundation" /><el-option label="初中核心" value="junior_core" /><el-option label="高中拓展" value="senior_extension" /><el-option label="超纲" value="beyond_curriculum" /></el-select>
             <el-button type="primary" @click="handleVocabularySearch">查询词库</el-button>
+            <el-button type="warning" :loading="isEnrichingVocabulary" @click="handleBatchEnrich">补全全部</el-button>
+            <el-button type="success" :loading="isGeneratingAudio" @click="handleBatchAudio">补全音频</el-button>
           </div>
 
-          <div class="summary-panels">
-            <el-alert
-              v-if="lastImportSummary"
-              type="success"
-              show-icon
-              :closable="false"
-              class="summary-alert"
-            >
-              <template #title>
-                最近一次同步：扫描 {{ lastImportSummary.files_scanned }} 个文件，跳过
-                {{ lastImportSummary.files_skipped }} 个，新增单词
-                {{ lastImportSummary.new_words_saved }} 个，新增短语
-                {{ lastImportSummary.new_phrases_saved }} 个。
-              </template>
-            </el-alert>
+          <el-alert v-if="lastImportSummary" type="success" :closable="false" show-icon>最近同步：新增单词 {{ lastImportSummary.new_words_saved }} 个，新增短语 {{ lastImportSummary.new_phrases_saved }} 个。</el-alert>
+          <el-alert v-if="lastEnrichSummary" type="warning" :closable="false" show-icon>最近补全：选中 {{ lastEnrichSummary.selected }}，成功 {{ lastEnrichSummary.updated }}，失败 {{ lastEnrichSummary.failed }}，跳过 {{ lastEnrichSummary.skipped }}。</el-alert>
+          <el-alert v-if="lastAudioSummary" type="info" :closable="false" show-icon>最近音频：单词 {{ lastAudioSummary.word_audio_generated }}，例句 {{ lastAudioSummary.example_audio_generated }}，跳过 {{ lastAudioSummary.skipped }}。</el-alert>
 
-            <el-alert
-              v-if="lastEnrichSummary"
-              type="warning"
-              show-icon
-              :closable="false"
-              class="summary-alert"
-            >
-              <template #title>
-                最近一次补全：更新 {{ lastEnrichSummary.updated }} 条，失败
-                {{ lastEnrichSummary.failed }} 条，本次限制 {{ lastEnrichSummary.limit }} 条。
-              </template>
-            </el-alert>
-          </div>
-
-          <el-table :data="vocabularyRows" border class="data-table">
-            <el-table-column prop="lemma" label="词条" min-width="180" />
-            <el-table-column label="类型" width="90">
+          <el-table :data="vocabularyRows" border class="mt">
+            <el-table-column prop="lemma" label="词条" min-width="140" />
+            <el-table-column label="类型" width="90"><template #default="{ row }"><el-tag type="info">{{ entryTypeLabel(row.entry_type) }}</el-tag></template></el-table-column>
+            <el-table-column prop="primary_pos" label="词性" width="90" />
+            <el-table-column label="难度" width="120"><template #default="{ row }"><el-tag :type="difficultyTagType(row.difficulty_code)">{{ row.difficulty_label || row.difficulty_code || '待补全' }}</el-tag></template></el-table-column>
+            <el-table-column label="补全状态" width="120"><template #default="{ row }"><el-tag :type="enrichStatusType(row.enrichment_status)">{{ enrichStatusLabel(row.enrichment_status) }}</el-tag></template></el-table-column>
+            <el-table-column label="音频" width="90"><template #default="{ row }"><el-tag :type="hasAudio(row) ? 'success' : 'info'">{{ hasAudio(row) ? '已生成' : '暂无' }}</el-tag></template></el-table-column>
+            <el-table-column prop="definition_summary" label="释义摘要" min-width="220" show-overflow-tooltip />
+            <el-table-column label="操作" min-width="220" fixed="right">
               <template #default="{ row }">
-                <el-tag type="info">{{ entryTypeLabel(row.entry_type) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="学段" width="90">
-              <template #default="{ row }">
-                {{ stageLabel(row.school_stage) }}
-              </template>
-            </el-table-column>
-            <el-table-column prop="primary_pos" label="词性" width="110" />
-            <el-table-column label="难度" width="120">
-              <template #default="{ row }">
-                <el-tag :type="difficultyTagType(row.difficulty_code)">
-                  {{ difficultyText(row) }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column
-              prop="definition_summary"
-              label="释义摘要"
-              min-width="320"
-              show-overflow-tooltip
-            />
-            <el-table-column prop="source_file_name" label="来源文件" min-width="220" show-overflow-tooltip />
-            <el-table-column label="操作" width="100" fixed="right">
-              <template #default="{ row }">
-                <el-button link type="primary" @click="viewVocabularyDetail(row)">详情</el-button>
+                <div class="ops">
+                  <el-button link type="primary" @click="viewVocabularyDetail(row)">详情</el-button>
+                  <el-button v-if="row.enrichment_status !== 'success'" link type="warning" :loading="isEntryEnriching(row.id)" @click="handleSingleEnrich(row)">补全</el-button>
+                  <el-button link type="danger" :loading="isEntryDeleting(row.id)" @click="handleDeleteVocabulary(row)">删除</el-button>
+                  <el-button v-if="row.enrichment_status === 'failed'" link type="danger" @click="showFailureReason(row)">失败原因</el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
 
-          <div class="pagination-row">
-            <el-pagination
-              v-model:current-page="vocabularyPage"
-              v-model:page-size="vocabularyPageSize"
-              :page-sizes="[10, 20, 50]"
-              layout="total, sizes, prev, pager, next"
-              :total="vocabularyTotal"
-              @current-change="fetchVocabulary"
-              @size-change="handleVocabularySearch"
-            />
-          </div>
+          <div class="pager"><el-pagination v-model:current-page="vocabularyPage" v-model:page-size="vocabularyPageSize" :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next" :total="vocabularyTotal" @current-change="fetchVocabulary" @size-change="handleVocabularySearch" /></div>
         </el-card>
       </el-tab-pane>
 
       <el-tab-pane label="题目检索" name="questions">
-        <el-card class="content-card" shadow="never">
-          <template #header>
-            <div class="section-head">
-              <div>
-                <h2>按考点词或试卷查题</h2>
-                <p>用于验证题库是否已写入，并查看题干、答案、解析和解题思路。</p>
-              </div>
-              <el-select v-model="selectedSchoolStage" class="short-control" @change="handleQuestionStageChange">
-                <el-option label="初中" value="junior" />
-                <el-option label="小学" value="primary" />
-              </el-select>
-            </div>
-          </template>
-
-          <div class="toolbar wrap-toolbar">
-            <el-radio-group v-model="questionSearchMode">
-              <el-radio-button label="word">按考点词</el-radio-button>
-              <el-radio-button label="paper">按试卷</el-radio-button>
-            </el-radio-group>
-
-            <template v-if="questionSearchMode === 'word'">
-              <el-input
-                v-model="questionKeyword"
-                class="wide-control"
-                placeholder="输入核心词，例如 ability / follow"
-                @keyup.enter="handleQuestionSearch"
-              />
-              <el-button type="primary" @click="handleQuestionSearch">搜索题目</el-button>
-            </template>
-
-            <template v-else>
-              <el-select
-                v-model="selectedPaper"
-                class="wide-control"
-                placeholder="选择试卷"
-                @change="handleQuestionSearch"
-              >
-                <el-option
-                  v-for="paper in papers"
-                  :key="paper.id"
-                  :label="paper.parsed_display_name || paper.original_file_name"
-                  :value="paper.id"
-                />
-              </el-select>
-            </template>
+        <el-card shadow="never">
+          <div class="toolbar">
+            <el-radio-group v-model="questionSearchMode"><el-radio-button label="word">按考点词</el-radio-button><el-radio-button label="paper">按试卷</el-radio-button></el-radio-group>
+            <el-select v-model="selectedSchoolStage" @change="handleQuestionStageChange"><el-option label="初中" value="junior" /><el-option label="小学" value="primary" /></el-select>
+            <template v-if="questionSearchMode === 'word'"><el-input v-model="questionKeyword" class="grow" placeholder="输入核心词" @keyup.enter="handleQuestionSearch" /><el-button type="primary" @click="handleQuestionSearch">搜索题目</el-button></template>
+            <template v-else><el-select v-model="selectedPaper" class="grow" placeholder="选择试卷" @change="handleQuestionSearch"><el-option v-for="paper in papers" :key="paper.id" :label="paper.parsed_display_name || paper.original_file_name" :value="paper.id" /></el-select></template>
           </div>
-
-          <el-table :data="questions" border class="data-table">
+          <el-table :data="questions" border class="mt">
             <el-table-column prop="question_no" label="题号" width="88" />
-            <el-table-column label="题型" width="130">
-              <template #default="{ row }">
-                <el-tag>{{ questionTypeLabel(row.question_type_code) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="作答方式" width="120">
-              <template #default="{ row }">
-                <el-tag v-if="row.group?.requires_material_first" type="warning">先读材料</el-tag>
-                <span v-else>直接作答</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="题干" min-width="360" show-overflow-tooltip>
-              <template #default="{ row }">
-                {{ row.question_stem }}
-              </template>
-            </el-table-column>
-            <el-table-column label="核心词" min-width="220">
-              <template #default="{ row }">
-                <div class="tag-wrap">
-                  <el-tag v-for="word in row.core_words" :key="word" size="small">
-                    {{ word }}
-                  </el-tag>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="试卷" min-width="220" show-overflow-tooltip>
-              <template #default="{ row }">
-                {{ row.paper.parsed_display_name }}
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="100" fixed="right">
-              <template #default="{ row }">
-                <el-button link type="primary" @click="viewQuestionDetail(row)">详情</el-button>
-              </template>
-            </el-table-column>
+            <el-table-column label="题型" width="130"><template #default="{ row }"><el-tag>{{ questionTypeLabel(row.question_type_code) }}</el-tag></template></el-table-column>
+            <el-table-column label="题干" min-width="360" show-overflow-tooltip><template #default="{ row }">{{ row.question_stem }}</template></el-table-column>
+            <el-table-column label="核心词" min-width="200"><template #default="{ row }"><div class="ops"><el-tag v-for="word in row.core_words" :key="word" size="small">{{ word }}</el-tag></div></template></el-table-column>
+            <el-table-column label="操作" width="100" fixed="right"><template #default="{ row }"><el-button link type="primary" @click="viewQuestionDetail(row)">详情</el-button></template></el-table-column>
           </el-table>
-
-          <div class="pagination-row">
-            <el-pagination
-              v-model:current-page="questionPage"
-              v-model:page-size="questionPageSize"
-              :page-sizes="[10, 20, 50]"
-              layout="total, sizes, prev, pager, next"
-              :total="questionTotal"
-              @current-change="fetchQuestions"
-              @size-change="handleQuestionSearch"
-            />
-          </div>
+          <div class="pager"><el-pagination v-model:current-page="questionPage" v-model:page-size="questionPageSize" :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next" :total="questionTotal" @current-change="fetchQuestions" @size-change="handleQuestionSearch" /></div>
         </el-card>
       </el-tab-pane>
     </el-tabs>
 
     <el-dialog v-model="vocabularyDialogVisible" title="单词详情" width="72%">
-      <div v-if="currentVocabulary" class="dialog-body">
-        <div class="detail-block">
-          <div class="dialog-head">
-            <h3>{{ currentVocabulary.lemma }}</h3>
-            <div class="tag-wrap">
-              <el-tag type="info">{{ entryTypeLabel(currentVocabulary.entry_type) }}</el-tag>
-              <el-tag>{{ stageLabel(currentVocabulary.school_stage) }}</el-tag>
-              <el-tag :type="difficultyTagType(currentVocabulary.difficulty_code)">
-                {{ difficultyText(currentVocabulary) }}
-              </el-tag>
-              <el-tag v-if="currentVocabulary.primary_pos" type="warning">
-                {{ currentVocabulary.primary_pos }}
-              </el-tag>
-              <el-tag v-if="currentVocabulary.curriculum_scope_label" type="success">
-                {{ currentVocabulary.curriculum_scope_label }}
-              </el-tag>
-            </div>
-          </div>
-        </div>
-
-        <div class="detail-block">
-          <h3>释义摘要</h3>
-          <p>{{ currentVocabulary.definition_summary || '暂无' }}</p>
-        </div>
-
-        <div
-          class="detail-block"
-          v-if="
-            currentVocabulary.phonetic_uk ||
-            currentVocabulary.phonetic_us ||
-            currentVocabulary.usage_note ||
-            currentVocabulary.memory_tip ||
-            currentVocabulary.common_error
-          "
-        >
-          <h3>学习信息</h3>
-          <p v-if="currentVocabulary.phonetic_uk"><strong>英式音标：</strong>{{ currentVocabulary.phonetic_uk }}</p>
-          <p v-if="currentVocabulary.phonetic_us"><strong>美式音标：</strong>{{ currentVocabulary.phonetic_us }}</p>
-          <p v-if="currentVocabulary.usage_note"><strong>用法说明：</strong>{{ currentVocabulary.usage_note }}</p>
-          <p v-if="currentVocabulary.memory_tip"><strong>记忆提示：</strong>{{ currentVocabulary.memory_tip }}</p>
-          <p v-if="currentVocabulary.common_error"><strong>常见错误：</strong>{{ currentVocabulary.common_error }}</p>
-        </div>
-
-        <div class="detail-block" v-if="currentVocabulary.senses.length">
-          <h3>词性与义项</h3>
-          <div v-for="sense in currentVocabulary.senses" :key="sense.id" class="sense-card">
-            <div class="sense-head">
-              <el-tag size="small" type="warning">
-                {{ sense.part_of_speech || '未标注词性' }}
-              </el-tag>
-            </div>
-            <p>{{ sense.meaning_zh }}</p>
-            <p v-if="sense.meaning_en" class="sense-en">{{ sense.meaning_en }}</p>
-            <p v-if="sense.grammar_pattern"><strong>语法搭配：</strong>{{ sense.grammar_pattern }}</p>
-            <p v-if="sense.usage_note"><strong>义项说明：</strong>{{ sense.usage_note }}</p>
-          </div>
-        </div>
-
-        <div class="detail-block" v-if="currentVocabulary.examples.length">
-          <h3>例句</h3>
-          <div v-for="example in currentVocabulary.examples" :key="example.id" class="example-card">
-            <p class="example-en">{{ example.english_sentence }}</p>
-            <p class="example-zh">{{ example.chinese_translation || '暂无中文解释' }}</p>
-          </div>
-        </div>
-
-        <div class="detail-block">
-          <h3>词根词缀</h3>
-          <p><strong>词根：</strong>{{ currentVocabulary.word_root || '暂无' }}</p>
-          <p><strong>前缀：</strong>{{ currentVocabulary.prefix || '暂无' }}</p>
-          <p><strong>后缀：</strong>{{ currentVocabulary.suffix || '暂无' }}</p>
-          <p><strong>说明：</strong>{{ currentVocabulary.morphology_note || '暂无' }}</p>
-        </div>
-
-        <div class="detail-block" v-if="currentVocabulary.forms.length">
-          <h3>词形变化</h3>
-          <div v-for="form in currentVocabulary.forms" :key="form.id" class="line-item">
-            <span class="line-prefix">{{ formTypeLabel(form.form_type) }}</span>
-            <span>{{ form.form_value }}{{ form.description ? `：${form.description}` : '' }}</span>
-          </div>
-        </div>
-
-        <div class="detail-block" v-if="currentVocabulary.relations.length">
-          <h3>关联词汇</h3>
-          <div v-for="relation in currentVocabulary.relations" :key="relation.id" class="line-item">
-            <span class="line-prefix">{{ relationTypeLabel(relation.relation_type) }}</span>
-            <span>{{ relation.related_text }}{{ relation.note ? `：${relation.note}` : '' }}</span>
-          </div>
-        </div>
-
-        <div class="detail-block" v-if="currentVocabulary.notes">
-          <h3>补充说明</h3>
-          <p>{{ currentVocabulary.notes }}</p>
-        </div>
+      <div v-if="currentVocabulary" class="detail">
+        <div><h3>{{ currentVocabulary.lemma }}</h3><div class="ops"><el-tag type="info">{{ entryTypeLabel(currentVocabulary.entry_type) }}</el-tag><el-tag :type="enrichStatusType(currentVocabulary.enrichment_status)">{{ enrichStatusLabel(currentVocabulary.enrichment_status) }}</el-tag><el-tag v-if="currentVocabulary.primary_pos" type="warning">{{ currentVocabulary.primary_pos }}</el-tag></div></div>
+        <div v-if="currentVocabulary.enrichment_status === 'failed'"><h4>补全失败原因</h4><p>{{ currentVocabulary.enrichment_error || '暂无失败原因' }}</p></div>
+        <div><h4>释义摘要</h4><p>{{ currentVocabulary.definition_summary || '暂无' }}</p></div>
+        <div v-if="currentVocabulary.phonetic_uk || currentVocabulary.phonetic_us || currentVocabulary.usage_note || currentVocabulary.memory_tip || currentVocabulary.common_error"><h4>学习信息</h4><p v-if="currentVocabulary.phonetic_uk">英式音标：{{ currentVocabulary.phonetic_uk }}</p><p v-if="currentVocabulary.phonetic_us">美式音标：{{ currentVocabulary.phonetic_us }}</p><p v-if="currentVocabulary.usage_note">用法说明：{{ currentVocabulary.usage_note }}</p><p v-if="currentVocabulary.memory_tip">记忆提示：{{ currentVocabulary.memory_tip }}</p><p v-if="currentVocabulary.common_error">常见错误：{{ currentVocabulary.common_error }}</p></div>
+        <div v-if="currentVocabulary.audio_assets?.length"><h4>音频</h4><div v-for="asset in currentVocabulary.audio_assets" :key="asset.id" class="box"><p>{{ asset.audio_type === 'word_pronunciation' ? '单词发音' : '例句发音' }}：{{ asset.text_content }}</p><audio v-if="asset.public_url" :src="asset.public_url" controls preload="none" class="audio" /><p v-else-if="asset.error_message">{{ asset.error_message }}</p></div></div>
+        <div v-if="currentVocabulary.senses?.length"><h4>词性与义项</h4><div v-for="sense in currentVocabulary.senses" :key="sense.id" class="box"><p><strong>{{ sense.part_of_speech || '未标注词性' }}</strong> {{ sense.meaning_zh }}</p><p v-if="sense.meaning_en">{{ sense.meaning_en }}</p><p v-if="sense.grammar_pattern">语法搭配：{{ sense.grammar_pattern }}</p><p v-if="sense.usage_note">义项说明：{{ sense.usage_note }}</p></div></div>
+        <div v-if="currentVocabulary.examples?.length"><h4>例句</h4><div v-for="example in currentVocabulary.examples" :key="example.id" class="box"><p><strong>{{ example.english_sentence }}</strong></p><p>{{ example.chinese_translation || '暂无中文解释' }}</p></div></div>
+        <div><h4>词根词缀</h4><p>词根：{{ currentVocabulary.word_root || '暂无' }}</p><p>前缀：{{ currentVocabulary.prefix || '暂无' }}</p><p>后缀：{{ currentVocabulary.suffix || '暂无' }}</p><p>说明：{{ currentVocabulary.morphology_note || '暂无' }}</p></div>
+        <div v-if="currentVocabulary.forms?.length"><h4>词形变化</h4><div v-for="form in currentVocabulary.forms" :key="form.id" class="row"><span>{{ formTypeLabel(form.form_type) }}</span><span>{{ form.form_value }}{{ form.description ? `（${form.description}）` : '' }}</span></div></div>
+        <div v-if="currentVocabulary.relations?.length"><h4>关联词汇</h4><div v-for="relation in currentVocabulary.relations" :key="relation.id" class="row"><span>{{ relationTypeLabel(relation.relation_type) }}</span><span>{{ relation.related_text }}{{ relation.note ? `（${relation.note}）` : '' }}</span></div></div>
+        <div v-if="currentVocabulary.notes"><h4>补充说明</h4><p>{{ currentVocabulary.notes }}</p></div>
       </div>
     </el-dialog>
 
-    <el-dialog v-model="questionDialogVisible" title="题目详情" width="76%">
-      <div v-if="currentQuestion" class="dialog-body">
-        <div class="detail-block" v-if="currentQuestion.group?.requires_material_first">
-          <h3>阅读材料</h3>
-          <p>{{ currentQuestion.group.material_text || currentQuestion.group.title || '当前题组未保存材料文本。' }}</p>
-        </div>
-
-        <div class="detail-block">
-          <h3>题干</h3>
-          <p>{{ currentQuestion.question_stem }}</p>
-        </div>
-
-        <div class="detail-block" v-if="currentQuestion.options.length">
-          <h3>选项</h3>
-          <div v-for="option in currentQuestion.options" :key="option.key" class="line-item">
-            <span class="line-prefix">{{ option.key }}.</span>
-            <span>{{ option.text }}</span>
-          </div>
-        </div>
-
-        <div class="detail-block">
-          <h3>答案</h3>
-          <el-tag type="success">{{ currentQuestion.correct_answer || '暂无' }}</el-tag>
-        </div>
-
-        <div class="detail-block" v-if="currentQuestion.solution_thought">
-          <h3>解题思路</h3>
-          <p>{{ currentQuestion.solution_thought }}</p>
-        </div>
-
-        <div class="detail-block" v-if="currentQuestion.knowledge_points.length">
-          <h3>知识点</h3>
-          <div class="tag-wrap">
-            <el-tag v-for="item in currentQuestion.knowledge_points" :key="item">
-              {{ item }}
-            </el-tag>
-          </div>
-        </div>
-
-        <div class="detail-block" v-if="currentQuestion.error_analysis">
-          <h3>选项分析</h3>
-          <div v-for="(value, key) in currentQuestion.error_analysis" :key="key" class="line-item">
-            <span class="line-prefix">{{ key }}</span>
-            <span>{{ value }}</span>
-          </div>
-        </div>
-      </div>
+    <el-dialog v-model="questionDialogVisible" title="题目详情" width="72%">
+      <div v-if="currentQuestion" class="detail"><div v-if="currentQuestion.group?.requires_material_first"><h4>阅读材料</h4><p>{{ currentQuestion.group.material_text || currentQuestion.group.title || '当前题组未保存材料文本。' }}</p></div><div><h4>题干</h4><p>{{ currentQuestion.question_stem }}</p></div><div v-if="currentQuestion.options?.length"><h4>选项</h4><div v-for="option in currentQuestion.options" :key="option.key" class="row"><span>{{ option.key }}.</span><span>{{ option.text }}</span></div></div><div><h4>答案</h4><el-tag type="success">{{ currentQuestion.correct_answer || '暂无' }}</el-tag></div><div v-if="currentQuestion.solution_thought"><h4>解题思路</h4><p>{{ currentQuestion.solution_thought }}</p></div><div v-if="currentQuestion.knowledge_points?.length"><h4>知识点</h4><div class="ops"><el-tag v-for="item in currentQuestion.knowledge_points" :key="item">{{ item }}</el-tag></div></div><div v-if="currentQuestion.error_analysis"><h4>选项分析</h4><div v-for="(value, key) in currentQuestion.error_analysis" :key="key" class="row"><span>{{ key }}</span><span>{{ value }}</span></div></div></div>
     </el-dialog>
   </div>
 </template>
 
 <style scoped>
-.page-shell {
-  min-height: 100vh;
-  padding: 28px;
-  background:
-    radial-gradient(circle at top left, rgba(255, 208, 142, 0.34), transparent 28%),
-    radial-gradient(circle at right top, rgba(90, 163, 255, 0.18), transparent 22%),
-    linear-gradient(180deg, #f7efe0 0%, #f3f7fb 55%, #edf3f9 100%);
-}
-
-.hero-panel {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 20px;
-  padding: 28px;
-  border: 1px solid rgba(133, 109, 77, 0.12);
-  border-radius: 28px;
-  background: rgba(255, 255, 255, 0.78);
-  box-shadow: 0 20px 44px rgba(91, 104, 133, 0.14);
-  backdrop-filter: blur(10px);
-}
-
-.hero-copy h1,
-.action-card h2,
-.section-head h2,
-.detail-block h3 {
-  margin: 0;
-  color: #20324b;
-}
-
-.eyebrow {
-  margin: 0 0 10px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  color: #9f6c2d;
-  text-transform: uppercase;
-}
-
-.hero-copy h1 {
-  font-size: 40px;
-  line-height: 1.1;
-}
-
-.hero-text {
-  margin-top: 16px;
-  max-width: 680px;
-  color: #5d6981;
-  line-height: 1.8;
-}
-
-.hero-actions {
-  display: grid;
-  gap: 16px;
-}
-
-.action-card {
-  padding: 20px;
-  border-radius: 22px;
-  background: linear-gradient(180deg, #fffefb 0%, #f7f9fc 100%);
-  border: 1px solid rgba(140, 151, 173, 0.16);
-}
-
-.action-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 14px;
-}
-
-.action-head p,
-.section-head p,
-.detail-block p,
-.line-item {
-  color: #506074;
-}
-
-.control-grid {
-  display: grid;
-  gap: 12px;
-}
-
-.button-row {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.summary-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 18px;
-}
-
-.summary-card {
-  border-radius: 20px;
-}
-
-.summary-label {
-  margin: 0 0 8px;
-  font-size: 13px;
-  color: #7a8496;
-}
-
-.summary-value {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 700;
-  color: #1f2e45;
-}
-
-.main-tabs {
-  margin-top: 22px;
-}
-
-.content-card {
-  border-radius: 24px;
-  box-shadow: 0 16px 34px rgba(84, 94, 116, 0.08);
-}
-
-.section-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.wrap-toolbar {
-  flex-wrap: wrap;
-}
-
-.wide-control {
-  min-width: 320px;
-}
-
-.short-control {
-  width: 128px;
-}
-
-.summary-panels {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.summary-alert {
-  border-radius: 16px;
-}
-
-.data-table {
-  width: 100%;
-}
-
-.pagination-row {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 18px;
-}
-
-.dialog-body {
-  display: grid;
-  gap: 18px;
-}
-
-.dialog-head {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.detail-block p {
-  margin: 0;
-  line-height: 1.75;
-}
-
-.tag-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.line-item {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 8px;
-  line-height: 1.7;
-}
-
-.line-prefix {
-  min-width: 32px;
-  font-weight: 700;
-  color: #a56726;
-}
-
-.sense-card,
-.example-card {
-  padding: 14px 16px;
-  margin-bottom: 10px;
-  border-radius: 16px;
-  background: #f7fafc;
-  border: 1px solid #e4edf5;
-}
-
-.sense-head {
-  margin-bottom: 8px;
-}
-
-.sense-en {
-  margin-top: 6px;
-  color: #768396;
-}
-
-.example-en {
-  font-weight: 600;
-  color: #243954;
-}
-
-.example-zh {
-  margin-top: 6px;
-}
-
-code {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 0.92em;
-  color: #8f4f15;
-  background: rgba(255, 226, 184, 0.46);
-}
-
-strong {
-  color: #20324b;
-}
-
-@media (max-width: 1080px) {
-  .hero-panel {
-    grid-template-columns: 1fr;
-  }
-
-  .summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .toolbar {
-    flex-wrap: wrap;
-  }
-
-  .wide-control,
-  .short-control {
-    width: 100%;
-    min-width: 0;
-  }
-}
-
-@media (max-width: 720px) {
-  .page-shell {
-    padding: 14px;
-  }
-
-  .hero-panel {
-    padding: 20px;
-    border-radius: 22px;
-  }
-
-  .hero-copy h1 {
-    font-size: 30px;
-  }
-
-  .summary-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .section-head,
-  .action-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-}
+.page-shell { min-height: 100vh; padding: 24px; background: linear-gradient(180deg, #f7efe0 0%, #f3f7fb 55%, #edf3f9 100%); }
+.hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 20px; padding: 24px; border: 1px solid rgba(133, 109, 77, .12); border-radius: 24px; background: rgba(255,255,255,.82); box-shadow: 0 16px 34px rgba(91,104,133,.12); }
+.eyebrow { margin: 0 0 10px; font-size: 12px; font-weight: 700; letter-spacing: .18em; color: #9f6c2d; text-transform: uppercase; }
+.desc, p { color: #55657a; line-height: 1.7; }
+.hero-cards, .controls, .detail { display: grid; gap: 12px; }
+.card-head, .toolbar, .row, .ops { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.toolbar { margin-bottom: 16px; }
+.grow { min-width: 280px; flex: 1; }
+.tabs { margin-top: 20px; }
+.mt { margin-top: 12px; }
+.pager { display: flex; justify-content: flex-end; margin-top: 16px; }
+.box { padding: 12px 14px; border: 1px solid #e4edf5; border-radius: 12px; background: #f7fafc; }
+.audio { width: 100%; margin-top: 8px; }
+@media (max-width: 960px) { .hero { grid-template-columns: 1fr; } .grow { min-width: 0; width: 100%; } }
 </style>
